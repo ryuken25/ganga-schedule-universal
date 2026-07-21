@@ -4,6 +4,8 @@ export type SeasonTheme = {
   id: SeasonId;
   label: string;
   emoji: string;
+  character: string;
+  characterName: string;
   bg: string;
   bgSoft: string;
   card: string;
@@ -14,14 +16,17 @@ export type SeasonTheme = {
   border: string;
   shadow: string;
   particles: string[];
+  edgeDecor: string[];
 };
 
-/** Pastel Japanese seasons — from seasonal-imut reference. */
+/** Pastel Japanese seasons — seasonal-imut v2 + autumn kitsune. */
 export const SEASONS: Record<SeasonId, SeasonTheme> = {
   spring: {
     id: 'spring',
     label: '春',
     emoji: '🌸',
+    character: '/assets/characters/spring-bunny.svg',
+    characterName: '桜うさぎ',
     bg: '#FFF5F7',
     bgSoft: '#FFF0F3',
     card: '#FFFFFF',
@@ -37,11 +42,17 @@ export const SEASONS: Record<SeasonId, SeasonTheme> = {
       '/assets/particles/sakura/sakura-03.svg',
       '/assets/particles/sakura/sakura-04.svg',
     ],
+    edgeDecor: [
+      '/assets/particles/sakura/sakura-01.svg',
+      '/assets/particles/sakura/sakura-03.svg',
+    ],
   },
   tsuyu: {
     id: 'tsuyu',
     label: '梅雨',
     emoji: '☔',
+    character: '/assets/characters/tsuyu-frog.svg',
+    characterName: 'つゆガエル',
     bg: '#F0F9FF',
     bgSoft: '#E0F2FE',
     card: '#FFFFFF',
@@ -55,12 +66,16 @@ export const SEASONS: Record<SeasonId, SeasonTheme> = {
       '/assets/particles/rain/rain-01.svg',
       '/assets/particles/rain/rain-02.svg',
       '/assets/particles/rain/rain-03.svg',
+      '/assets/particles/tsuyu/umbrella-01.svg',
     ],
+    edgeDecor: ['/assets/particles/tsuyu/umbrella-01.svg'],
   },
   summer: {
     id: 'summer',
     label: '夏',
     emoji: '☀️',
+    character: '/assets/characters/summer-sun.svg',
+    characterName: 'ひまわり',
     bg: '#FFFBEB',
     bgSoft: '#FEF3C7',
     card: '#FFFFFF',
@@ -74,12 +89,17 @@ export const SEASONS: Record<SeasonId, SeasonTheme> = {
       '/assets/particles/summer/firefly-01.svg',
       '/assets/particles/summer/firefly-02.svg',
       '/assets/particles/summer/leaf-01.svg',
+      '/assets/particles/summer/crab-01.svg',
     ],
+    edgeDecor: ['/assets/particles/summer/crab-01.svg'],
   },
   autumn: {
     id: 'autumn',
     label: '秋',
     emoji: '🍁',
+    // Autumn character: kitsune (fox spirit) — classic JP autumn vibe (Inari / momiji)
+    character: '/assets/characters/autumn-kitsune.svg',
+    characterName: 'もみじきつね',
     bg: '#FFF7ED',
     bgSoft: '#FFEDD5',
     card: '#FFFFFF',
@@ -93,12 +113,19 @@ export const SEASONS: Record<SeasonId, SeasonTheme> = {
       '/assets/particles/maple/maple-01.svg',
       '/assets/particles/maple/maple-02.svg',
       '/assets/particles/maple/maple-03.svg',
+      '/assets/particles/autumn/acorn-leaf.svg',
+    ],
+    edgeDecor: [
+      '/assets/particles/maple/maple-01.svg',
+      '/assets/particles/autumn/acorn-leaf.svg',
     ],
   },
   winter: {
     id: 'winter',
     label: '冬',
     emoji: '❄️',
+    character: '/assets/characters/winter-bunny.svg',
+    characterName: 'ゆきうさぎ',
     bg: '#F0F9FF',
     bgSoft: '#E0F2FE',
     card: '#FFFFFF',
@@ -113,10 +140,11 @@ export const SEASONS: Record<SeasonId, SeasonTheme> = {
       '/assets/particles/snow/snow-02.svg',
       '/assets/particles/snow/snow-03.svg',
     ],
+    edgeDecor: ['/assets/particles/snow/snow-01.svg', '/assets/particles/snow/snow-02.svg'],
   },
 };
 
-/** month 1-12 */
+/** month 1-12 — fully automatic */
 export function seasonForMonth(month: number): SeasonId {
   if (month === 12 || month === 1 || month === 2) return 'winter';
   if (month >= 3 && month <= 5) return 'spring';

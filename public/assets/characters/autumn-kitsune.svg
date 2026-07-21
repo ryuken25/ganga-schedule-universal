@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <!-- cute autumn kitsune -->
+  <ellipse cx="60" cy="78" rx="28" ry="22" fill="#FFB074"/>
+  <circle cx="60" cy="52" r="26" fill="#FFB074"/>
+  <!-- ears -->
+  <path d="M38 36 L30 12 L50 30 Z" fill="#FF9A56"/>
+  <path d="M82 36 L90 12 L70 30 Z" fill="#FF9A56"/>
+  <path d="M40 32 L35 18 L48 28 Z" fill="#FFE0C2"/>
+  <path d="M80 32 L85 18 L72 28 Z" fill="#FFE0C2"/>
+  <!-- eyes -->
+  <ellipse cx="50" cy="50" rx="5" ry="6" fill="#fff"/>
+  <ellipse cx="70" cy="50" rx="5" ry="6" fill="#fff"/>
+  <circle cx="51" cy="51" r="2.4" fill="#5D4037"/>
+  <circle cx="71" cy="51" r="2.4" fill="#5D4037"/>
+  <circle cx="52" cy="49.5" r="0.9" fill="#fff"/>
+  <circle cx="72" cy="49.5" r="0.9" fill="#fff"/>
+  <!-- nose / smile -->
+  <ellipse cx="60" cy="58" rx="3" ry="2.2" fill="#E57373"/>
+  <path d="M54 62 Q60 68 66 62" stroke="#E67E22" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <!-- cheek blush -->
+  <circle cx="44" cy="58" r="4" fill="#FFAB91" opacity="0.7"/>
+  <circle cx="76" cy="58" r="4" fill="#FFAB91" opacity="0.7"/>
+  <!-- tail -->
+  <path d="M84 82 Q108 70 104 48 Q92 62 80 74" fill="#FF9A56"/>
+  <path d="M98 52 Q104 46 100 42" fill="#FFF3E0"/>
+  <!-- maple accent -->
+  <path d="M22 86 L26 78 L30 86 L38 88 L30 90 L26 98 L22 90 L14 88 Z" fill="#EF6C00" opacity="0.9"/>
+</svg>

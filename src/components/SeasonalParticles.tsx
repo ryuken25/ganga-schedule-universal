@@ -31,6 +31,9 @@ export default function SeasonalParticles({ season }: { season: SeasonId }) {
     let particles: Particle[] = [];
     let animId = 0;
     let cancelled = false;
+    let wind = 0;
+    let windTarget = 0;
+    let windTick = 0;
     const imageCache = new Map<string, HTMLImageElement>();
 
     const loadImage = (src: string) => {
@@ -63,7 +66,7 @@ export default function SeasonalParticles({ season }: { season: SeasonId }) {
         particles = [];
         return;
       }
-      const count = window.innerWidth < 500 ? 28 : 42;
+      const count = window.innerWidth < 500 ? 30 : 46;
       const next: Particle[] = [];
       for (let i = 0; i < count; i++) {
         const img = imgs[Math.floor(Math.random() * imgs.length)];
@@ -71,12 +74,12 @@ export default function SeasonalParticles({ season }: { season: SeasonId }) {
           img,
           x: Math.random() * window.innerWidth,
           y: Math.random() * window.innerHeight - window.innerHeight,
-          size: 14 + Math.random() * (season === 'tsuyu' ? 10 : 22),
-          speedY: 0.4 + Math.random() * 1.1,
-          speedX: (Math.random() - 0.5) * 0.6,
+          size: 14 + Math.random() * (season === 'tsuyu' ? 12 : 24),
+          speedY: 0.35 + Math.random() * 1.15,
+          speedX: (Math.random() - 0.5) * 0.55,
           rot: Math.random() * Math.PI * 2,
           rotSpeed: (Math.random() - 0.5) * 0.03,
-          opacity: 0.55 + Math.random() * 0.4,
+          opacity: 0.5 + Math.random() * 0.45,
           wobble: Math.random() * Math.PI * 2,
           wobbleSpeed: 0.01 + Math.random() * 0.02,
         });
@@ -87,21 +90,29 @@ export default function SeasonalParticles({ season }: { season: SeasonId }) {
     const update = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const attract = 120;
+      const attract = 130;
       const mouse = mouseRef.current;
+
+      // gentle wind gusts
+      windTick += 1;
+      if (windTick % 180 === 0) {
+        windTarget = (Math.random() - 0.5) * (season === 'autumn' || season === 'spring' ? 0.9 : 0.45);
+      }
+      wind += (windTarget - wind) * 0.02;
+
       for (const p of particles) {
         p.wobble += p.wobbleSpeed;
-        p.x += p.speedX + Math.sin(p.wobble) * 0.4;
-        p.y += p.speedY;
-        p.rot += p.rotSpeed;
+        p.x += p.speedX + Math.sin(p.wobble) * 0.45 + wind;
+        p.y += p.speedY + (season === 'tsuyu' ? 0.25 : 0);
+        p.rot += p.rotSpeed + wind * 0.01;
 
         const dx = mouse.x - p.x;
         const dy = mouse.y - p.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         if (dist < attract && dist > 8) {
-          const force = (1 - dist / attract) * 0.8;
-          p.x += dx * force * 0.04;
-          p.y += dy * force * 0.04;
+          const force = (1 - dist / attract) * 0.85;
+          p.x += dx * force * 0.045;
+          p.y += dy * force * 0.045;
         }
 
         if (p.y > h + 40) {

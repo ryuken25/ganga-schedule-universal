@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60" width="80" height="60">
+  <!-- cute crab -->
+  <ellipse cx="40" cy="38" rx="22" ry="14" fill="#FF8A65"/>
+  <circle cx="28" cy="28" r="10" fill="#FF8A65"/>
+  <circle cx="52" cy="28" r="10" fill="#FF8A65"/>
+  <!-- eyes -->
+  <circle cx="25" cy="25" r="4" fill="#fff"/>
+  <circle cx="55" cy="25" r="4" fill="#fff"/>
+  <circle cx="26" cy="25" r="2" fill="#333"/>
+  <circle cx="56" cy="25" r="2" fill="#333"/>
+  <!-- smile -->
+  <path d="M34 36 Q40 42 46 36" stroke="#E64A19" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <!-- claws -->
+  <path d="M18 30 Q8 20 12 12 Q18 18 20 28" fill="#FF7043"/>
+  <path d="M62 30 Q72 20 68 12 Q62 18 60 28" fill="#FF7043"/>
+  <!-- legs -->
+  <path d="M22 45 L15 55" stroke="#E64A19" stroke-width="3" stroke-linecap="round"/>
+  <path d="M30 48 L26 58" stroke="#E64A19" stroke-width="3" stroke-linecap="round"/>
+  <path d="M50 48 L54 58" stroke="#E64A19" stroke-width="3" stroke-linecap="round"/>
+  <path d="M58 45 L65 55" stroke="#E64A19" stroke-width="3" stroke-linecap="round"/>
+</svg>

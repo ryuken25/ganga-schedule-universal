@@ -15,6 +15,7 @@ import {
 } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import SeasonEdgeDecor from '@/components/SeasonEdgeDecor';
 import SeasonalParticles from '@/components/SeasonalParticles';
 import { getGarbage } from '@/lib/garbage';
 import type { ScheduleDTO } from '@/lib/schedule-service';
@@ -52,7 +53,6 @@ export default function ScheduleCalendar() {
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth() + 1;
-  // Fully automatic seasonal theme — no manual switcher
   const seasonId = seasonForMonth(month);
   const theme = SEASONS[seasonId];
 
@@ -106,8 +106,9 @@ export default function ScheduleCalendar() {
       }}
     >
       <SeasonalParticles key={seasonId} season={seasonId} />
+      <SeasonEdgeDecor theme={theme} />
 
-      <div className="relative z-[1] mx-auto min-h-screen max-w-[520px] px-3.5 pb-10 pt-4 sm:px-4">
+      <div className="relative z-[2] mx-auto min-h-screen max-w-[520px] px-3.5 pb-10 pt-4 sm:px-4">
         <header className="mb-4">
           <h1 className="text-[1.35rem] font-bold leading-tight tracking-wide" style={{ color: theme.text }}>
             ガンガのスケジュール
@@ -174,7 +175,7 @@ export default function ScheduleCalendar() {
           </button>
         </nav>
 
-        {/* Animate only on month change — mode toggle swaps cell content only */}
+        {/* Month animation only — garbage toggle keeps same grid shell */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${year}-${month}`}
@@ -201,7 +202,7 @@ export default function ScheduleCalendar() {
                 {Array.from({ length: 35 }).map((_, i) => (
                   <div
                     key={i}
-                    className="min-h-[74px] animate-pulse border p-1.5 sm:min-h-[88px]"
+                    className="min-h-[78px] animate-pulse border p-1.5 sm:min-h-[90px]"
                     style={{ borderColor: theme.border, background: theme.bgSoft }}
                   />
                 ))}
@@ -254,7 +255,7 @@ export default function ScheduleCalendar() {
                         }
                       }}
                       className={cn(
-                        'min-h-[74px] border p-1.5 text-left transition sm:min-h-[88px] sm:p-2',
+                        'min-h-[78px] border p-1.5 text-left transition sm:min-h-[90px] sm:p-2',
                         inMonth ? 'opacity-100' : 'opacity-30',
                         clickable ? 'cursor-pointer hover:brightness-[0.99]' : 'cursor-default',
                       )}
@@ -276,29 +277,30 @@ export default function ScheduleCalendar() {
                         </span>
                       </div>
 
-                      {/* Content-only swap — grid structure stays the same */}
-                      {mode === 'garbage' ? (
-                        garbage && inMonth ? (
+                      {/* Fixed-height badge slot keeps grid stable across modes */}
+                      <div className="min-h-[34px]">
+                        {mode === 'garbage' ? (
+                          garbage && inMonth ? (
+                            <div
+                              className="rounded-xl px-1.5 py-1 text-[10px] leading-tight sm:text-xs"
+                              style={{ background: garbage.soft }}
+                            >
+                              <div className="font-semibold" style={{ color: garbage.color }}>
+                                {garbage.icon} {garbage.text}
+                              </div>
+                            </div>
+                          ) : null
+                        ) : schedule && meta && inMonth ? (
                           <div
-                            className="rounded-xl px-1.5 py-1 text-[10px] leading-tight sm:text-xs"
-                            style={{ background: garbage.soft }}
+                            className="rounded-xl px-1.5 py-1 text-[11px] leading-tight sm:text-xs"
+                            style={{ background: meta.soft }}
                           >
-                            <div className="font-semibold" style={{ color: garbage.color }}>
-                              {garbage.icon} {garbage.text}
+                            <div className="font-semibold" style={{ color: meta.color }}>
+                              {meta.labelJp}
                             </div>
                           </div>
-                        ) : null
-                      ) : schedule && meta && inMonth ? (
-                        <div
-                          className="rounded-xl px-1.5 py-1 text-[11px] leading-tight sm:text-xs"
-                          style={{ background: meta.soft }}
-                        >
-                          {/* Label only (e.g. 夜勤入). Time appears in modal on click. */}
-                          <div className="font-semibold" style={{ color: meta.color }}>
-                            {meta.labelJp}
-                          </div>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </button>
                   );
                 })}
@@ -325,7 +327,7 @@ export default function ScheduleCalendar() {
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 16, opacity: 0, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-              className="w-full max-w-md rounded-[18px] border p-5 shadow-2xl"
+              className="relative w-full max-w-md overflow-hidden rounded-[18px] border p-5 shadow-2xl"
               style={{
                 background: theme.card,
                 color: theme.text,
@@ -334,12 +336,23 @@ export default function ScheduleCalendar() {
               }}
               onClick={(e) => e.stopPropagation()}
             >
+              {/* Seasonal character overlay */}
+              <div className="pointer-events-none absolute -right-2 -top-1 h-24 w-24 opacity-90 sm:h-28 sm:w-28">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={theme.character}
+                  alt={theme.characterName}
+                  className="h-full w-full object-contain drop-shadow-sm"
+                  draggable={false}
+                />
+              </div>
+
               {selectedGarbage ? (
                 <>
-                  <div className="mb-4 flex items-start justify-between gap-3">
+                  <div className="mb-4 flex items-start justify-between gap-3 pr-20">
                     <div>
                       <div className="text-xs" style={{ color: theme.textSoft }}>
-                        {selectedGarbage.weekday}
+                        {selectedGarbage.weekday} · {theme.emoji}
                       </div>
                       <h2 className="text-xl font-semibold">{selectedGarbage.date}</h2>
                     </div>
@@ -364,10 +377,10 @@ export default function ScheduleCalendar() {
                 </>
               ) : selected ? (
                 <>
-                  <div className="mb-4 flex items-start justify-between gap-3">
+                  <div className="mb-4 flex items-start justify-between gap-3 pr-20">
                     <div>
                       <div className="text-xs" style={{ color: theme.textSoft }}>
-                        {selected.weekdayJp || ''}
+                        {selected.weekdayJp || ''} · {theme.characterName}
                       </div>
                       <h2 className="text-xl font-semibold">{selected.date}</h2>
                     </div>
