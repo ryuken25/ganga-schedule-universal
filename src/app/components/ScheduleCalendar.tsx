@@ -104,44 +104,76 @@ export default function ScheduleCalendar() {
     '--g-bg': theme.bg,
     '--g-bg-to': theme.bgTo,
     color: theme.text,
+    backgroundColor: theme.bg,
   } as React.CSSProperties;
 
   return (
     <div className="relative min-h-screen overflow-hidden" style={themeStyle}>
-      {/* Animated pastel background */}
+      {/* Cross-fade pastel backgrounds so month changes feel full-theme */}
+      <AnimatePresence mode="sync" initial={false}>
+        <motion.div
+          key={`bg-${theme.id}`}
+          className="absolute inset-0 -z-20"
+          initial={{ opacity: 0, scale: 1.03 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.99 }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            background: `linear-gradient(155deg, ${theme.bg} 0%, ${theme.bgMid} 42%, ${theme.bgTo} 78%, ${theme.accent} 120%)`,
+          }}
+        />
+      </AnimatePresence>
       <motion.div
-        key={theme.id}
-        className="absolute inset-0 -z-20"
+        key={`glow-${theme.id}`}
+        className="pointer-events-none absolute inset-0 -z-10"
         initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.7, ease: 'easeInOut' }}
+        animate={{ opacity: 0.85 }}
+        transition={{ duration: 0.6 }}
         style={{
-          background: `linear-gradient(160deg, ${theme.bg} 0%, ${theme.bgTo} 55%, ${theme.accent} 140%)`,
+          background: `radial-gradient(ellipse at 18% 8%, ${theme.glow}, transparent 46%), radial-gradient(ellipse at 85% 0%, ${theme.glow}, transparent 42%), radial-gradient(ellipse at 50% 100%, ${theme.glow}, transparent 50%)`,
         }}
       />
-      <div
-        className="pointer-events-none absolute inset-0 -z-10 opacity-70"
-        style={{
-          background: `radial-gradient(ellipse at 20% 10%, ${theme.glow}, transparent 45%), radial-gradient(ellipse at 80% 0%, ${theme.glow}, transparent 40%)`,
-        }}
-      />
-      <ParticleField kind={theme.particle} color={theme.primary} />
+      <ParticleField key={`p-${theme.id}`} kind={theme.particle} color={theme.primary} />
 
       <div className="relative mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
         <header className="mb-6 text-center sm:mb-8">
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">ガンガのスケジュール</h1>
-          <p className="mt-1 text-sm text-[var(--g-muted)]">Ganga&apos;s Schedule</p>
+          <motion.h1
+            key={`title-${theme.id}`}
+            initial={{ opacity: 0.4, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35 }}
+            className="text-3xl font-semibold tracking-tight sm:text-4xl"
+            style={{ color: theme.text }}
+          >
+            ガンガのスケジュール
+          </motion.h1>
+          <p className="mt-1 text-sm" style={{ color: theme.muted }}>
+            Ganga&apos;s Schedule
+          </p>
         </header>
 
-        <div
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/50 p-3 shadow-sm backdrop-blur-md sm:p-4"
-          style={{ background: 'var(--g-card)', boxShadow: `0 10px 40px var(--g-glow)` }}
+        <motion.div
+          key={`nav-${theme.id}`}
+          initial={{ opacity: 0.5, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/60 p-3 shadow-sm backdrop-blur-md sm:p-4"
+          style={{
+            background: theme.card,
+            boxShadow: `0 10px 40px ${theme.glow}`,
+            borderColor: `${theme.primary}33`,
+          }}
         >
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => goMonth(subMonths(cursor, 1), -1)}
-              className="rounded-xl border border-black/5 bg-white/50 p-2 transition hover:bg-white/80"
+              className="rounded-xl border p-2 transition hover:brightness-105"
+              style={{
+                borderColor: `${theme.primary}40`,
+                background: `${theme.accent}99`,
+                color: theme.text,
+              }}
               aria-label="前の月"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -149,7 +181,12 @@ export default function ScheduleCalendar() {
             <button
               type="button"
               onClick={() => goMonth(addMonths(cursor, 1), 1)}
-              className="rounded-xl border border-black/5 bg-white/50 p-2 transition hover:bg-white/80"
+              className="rounded-xl border p-2 transition hover:brightness-105"
+              style={{
+                borderColor: `${theme.primary}40`,
+                background: `${theme.accent}99`,
+                color: theme.text,
+              }}
               aria-label="次の月"
             >
               <ChevronRight className="h-5 w-5" />
@@ -196,15 +233,19 @@ export default function ScheduleCalendar() {
               今日
             </button>
           </div>
-        </div>
+        </motion.div>
 
         {mode === 'work' && (
           <div className="mb-4 flex flex-wrap gap-2">
             {(Object.keys(SHIFT_META) as ShiftId[]).map((id) => (
               <span
                 key={id}
-                className="inline-flex items-center gap-2 rounded-full border border-white/60 px-2.5 py-1 text-xs backdrop-blur"
-                style={{ background: SHIFT_META[id].soft }}
+                className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs backdrop-blur"
+                style={{
+                  background: SHIFT_META[id].soft,
+                  borderColor: `${theme.primary}22`,
+                  color: theme.text,
+                }}
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: SHIFT_META[id].color }} />
                 {SHIFT_META[id].labelJp}
@@ -215,13 +256,17 @@ export default function ScheduleCalendar() {
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${year}-${month}-${mode}`}
-            initial={{ opacity: 0, y: 12, filter: 'hue-rotate(-8deg)' }}
-            animate={{ opacity: 1, y: 0, filter: 'hue-rotate(0deg)' }}
-            exit={{ opacity: 0, y: -8, filter: 'hue-rotate(8deg)' }}
-            transition={{ duration: 0.35, ease: 'easeOut' }}
-            className="overflow-hidden rounded-3xl border border-white/60 shadow-sm backdrop-blur-md"
-            style={{ background: 'var(--g-card)', boxShadow: `0 12px 40px var(--g-glow)` }}
+            key={`${year}-${month}-${mode}-${theme.id}`}
+            initial={{ opacity: 0, y: 16, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.99 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden rounded-3xl border shadow-sm backdrop-blur-md"
+            style={{
+              background: theme.card,
+              boxShadow: `0 12px 40px ${theme.glow}`,
+              borderColor: `${theme.primary}33`,
+            }}
           >
             <div className="grid grid-cols-7 border-b border-black/5 text-center text-xs font-medium text-[var(--g-muted)] sm:text-sm">
               {WEEKDAYS.map((d) => (

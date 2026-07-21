@@ -12,8 +12,9 @@ body {
   min-height: 100%;
   font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', ui-sans-serif, system-ui,
     -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
-  background: #f3f0ff;
-  color: #3b2f63;
+  /* Theme owns the page background — no hard-coded purple. */
+  background: transparent;
+  color: inherit;
 }
 
 * {
