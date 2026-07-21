@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ganga Schedule Universal
 
-## Getting Started
+Premium monthly work schedule calendar — **Neon Postgres**, **no Google Sheets**.
 
-First, run the development server:
+## Stack
+- Next.js 14 App Router + TypeScript
+- Neon Postgres (`@neondatabase/serverless` + Drizzle)
+- Tailwind + Framer Motion
+- Deploy: Vercel (`sin1`)
 
+## Features
+- Monthly calendar (Sun–Sat)
+- Prev / Next / Today
+- Shift colors: 日勤 / 夜勤入 / 夜勤明 / 休み / 有給
+- Detail modal
+- Auto monthly themes + manual override (localStorage)
+- Particle toggle
+- API: `GET /api/schedules?year=2026&month=7`
+- Admin upsert: `POST /api/admin/schedules` + header `x-admin-password`
+
+## Local
 ```bash
+cp .env.example .env.local
+# set DATABASE_URL + ADMIN_PASSWORD
+npm i
+npm run seed
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Seed
+One-time seed JSON in `data/schedules.seed.json` (Jan–May from legacy export + July 2026 photo data).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run seed
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Env
+```
+DATABASE_URL=postgresql://...
+ADMIN_PASSWORD=...
+```
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## License
+MIT
