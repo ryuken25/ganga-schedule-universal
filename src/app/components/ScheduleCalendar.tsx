@@ -18,12 +18,11 @@ import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
 import SeasonalParticles from '@/components/SeasonalParticles';
 import { getGarbage } from '@/lib/garbage';
 import type { ScheduleDTO } from '@/lib/schedule-service';
-import { SEASONS, seasonForMonth, type SeasonId } from '@/lib/seasons';
+import { SEASONS, seasonForMonth } from '@/lib/seasons';
 import { SHIFT_META, formatTimeRange, type ShiftId } from '@/lib/shifts';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-const SEASON_ORDER: Array<SeasonId | 'auto'> = ['auto', 'spring', 'tsuyu', 'summer', 'autumn', 'winter'];
 
 type ApiResponse = {
   ok: boolean;
@@ -50,29 +49,12 @@ export default function ScheduleCalendar() {
     soft: string;
   } | null>(null);
   const [mode, setMode] = useState<Mode>('work');
-  const [seasonLock, setSeasonLock] = useState<SeasonId | 'auto'>('auto');
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth() + 1;
-  const seasonId = seasonLock === 'auto' ? seasonForMonth(month) : seasonLock;
+  // Fully automatic seasonal theme — no manual switcher
+  const seasonId = seasonForMonth(month);
   const theme = SEASONS[seasonId];
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ganga-season') as SeasonId | 'auto' | null;
-      if (saved && (saved === 'auto' || SEASONS[saved as SeasonId])) setSeasonLock(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ganga-season', seasonLock);
-    } catch {
-      // ignore
-    }
-  }, [seasonLock]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,51 +108,23 @@ export default function ScheduleCalendar() {
       <SeasonalParticles key={seasonId} season={seasonId} />
 
       <div className="relative z-[1] mx-auto min-h-screen max-w-[520px] px-3.5 pb-10 pt-4 sm:px-4">
-        <header className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-[1.35rem] font-bold leading-tight tracking-wide" style={{ color: theme.text }}>
-              ガンガのスケジュール
-            </h1>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.p
-                key={`${year}-${month}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.28 }}
-                className="mt-1 text-sm"
-                style={{ color: theme.textSoft }}
-              >
-                {year}年 {month}月 · {theme.emoji} {theme.label}
-              </motion.p>
-            </AnimatePresence>
-          </div>
-
-          <div
-            className="flex flex-wrap justify-end gap-1 rounded-2xl border p-1 shadow-sm"
-            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow }}
-          >
-            {SEASON_ORDER.map((s) => {
-              const active = seasonLock === s;
-              const label =
-                s === 'auto' ? '自動' : s === 'spring' ? '🌸' : s === 'tsuyu' ? '☔' : s === 'summer' ? '☀️' : s === 'autumn' ? '🍁' : '❄️';
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSeasonLock(s)}
-                  className="rounded-xl px-2 py-1 text-xs font-medium transition"
-                  style={{
-                    background: active ? theme.accentSoft : 'transparent',
-                    color: active ? theme.text : theme.textSoft,
-                  }}
-                  title={s}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+        <header className="mb-4">
+          <h1 className="text-[1.35rem] font-bold leading-tight tracking-wide" style={{ color: theme.text }}>
+            ガンガのスケジュール
+          </h1>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p
+              key={`${year}-${month}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.28 }}
+              className="mt-1 text-sm"
+              style={{ color: theme.textSoft }}
+            >
+              {year}年 {month}月
+            </motion.p>
+          </AnimatePresence>
         </header>
 
         <nav className="mb-4 flex items-center justify-center gap-2">
@@ -185,7 +139,11 @@ export default function ScheduleCalendar() {
           </button>
           <button
             type="button"
-            onClick={() => setMode((m) => (m === 'work' ? 'garbage' : 'work'))}
+            onClick={() => {
+              setMode((m) => (m === 'work' ? 'garbage' : 'work'));
+              setSelected(null);
+              setSelectedGarbage(null);
+            }}
             className="inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-semibold shadow-sm transition active:scale-95"
             style={{
               background: mode === 'garbage' ? theme.accentSoft : theme.card,
@@ -216,24 +174,10 @@ export default function ScheduleCalendar() {
           </button>
         </nav>
 
-        {mode === 'work' && (
-          <div className="mb-3 flex flex-wrap justify-center gap-1.5">
-            {(Object.keys(SHIFT_META) as ShiftId[]).map((id) => (
-              <span
-                key={id}
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]"
-                style={{ background: SHIFT_META[id].soft, color: theme.text }}
-              >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: SHIFT_META[id].color }} />
-                {SHIFT_META[id].labelJp}
-              </span>
-            ))}
-          </div>
-        )}
-
+        {/* Animate only on month change — mode toggle swaps cell content only */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${year}-${month}-${mode}-${seasonId}`}
+            key={`${year}-${month}`}
             initial={{ opacity: 0, y: 14, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.99 }}
@@ -252,17 +196,17 @@ export default function ScheduleCalendar() {
               ))}
             </div>
 
-            {loading && mode === 'work' ? (
+            {loading ? (
               <div className="grid grid-cols-7">
                 {Array.from({ length: 35 }).map((_, i) => (
                   <div
                     key={i}
                     className="min-h-[74px] animate-pulse border p-1.5 sm:min-h-[88px]"
-                    style={{ borderColor: `${theme.border}`, background: theme.bgSoft }}
+                    style={{ borderColor: theme.border, background: theme.bgSoft }}
                   />
                 ))}
               </div>
-            ) : error && mode === 'work' ? (
+            ) : error ? (
               <div className="p-8 text-center text-sm" style={{ color: '#e11d48' }}>
                 {error}
                 <div className="mt-3">
@@ -286,7 +230,8 @@ export default function ScheduleCalendar() {
                   const garbage = getGarbage(day.getFullYear(), day.getMonth() + 1, day.getDate());
                   const shiftId = (schedule?.shiftId || '') as ShiftId;
                   const meta = SHIFT_META[shiftId];
-                  const clickable = mode === 'garbage' ? !!garbage && inMonth : !!schedule;
+                  const clickable =
+                    mode === 'garbage' ? !!garbage && inMonth : !!schedule && inMonth;
 
                   return (
                     <button
@@ -331,6 +276,7 @@ export default function ScheduleCalendar() {
                         </span>
                       </div>
 
+                      {/* Content-only swap — grid structure stays the same */}
                       {mode === 'garbage' ? (
                         garbage && inMonth ? (
                           <div
@@ -342,16 +288,14 @@ export default function ScheduleCalendar() {
                             </div>
                           </div>
                         ) : null
-                      ) : schedule && meta ? (
+                      ) : schedule && meta && inMonth ? (
                         <div
-                          className="rounded-xl px-1.5 py-1 text-[10px] leading-tight sm:text-xs"
+                          className="rounded-xl px-1.5 py-1 text-[11px] leading-tight sm:text-xs"
                           style={{ background: meta.soft }}
                         >
+                          {/* Label only (e.g. 夜勤入). Time appears in modal on click. */}
                           <div className="font-semibold" style={{ color: meta.color }}>
                             {meta.labelJp}
-                          </div>
-                          <div className="mt-0.5 hidden text-[10px] opacity-75 sm:block" style={{ color: theme.textSoft }}>
-                            {formatTimeRange(schedule.timeStart, schedule.timeEnd)}
                           </div>
                         </div>
                       ) : null}
@@ -362,10 +306,6 @@ export default function ScheduleCalendar() {
             )}
           </motion.div>
         </AnimatePresence>
-
-        <p className="mt-5 text-center text-[11px]" style={{ color: theme.textSoft }}>
-          触ってみてね · 粒子がついてくるよ
-        </p>
       </div>
 
       <AnimatePresence>
@@ -386,7 +326,12 @@ export default function ScheduleCalendar() {
               exit={{ y: 16, opacity: 0, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
               className="w-full max-w-md rounded-[18px] border p-5 shadow-2xl"
-              style={{ background: theme.card, color: theme.text, borderColor: theme.border, boxShadow: theme.shadow }}
+              style={{
+                background: theme.card,
+                color: theme.text,
+                borderColor: theme.border,
+                boxShadow: theme.shadow,
+              }}
               onClick={(e) => e.stopPropagation()}
             >
               {selectedGarbage ? (
@@ -439,7 +384,10 @@ export default function ScheduleCalendar() {
                     const meta = SHIFT_META[selected.shiftId as ShiftId];
                     return (
                       <div className="space-y-3 text-sm">
-                        <div className="rounded-2xl px-4 py-3" style={{ background: meta?.soft || theme.bgSoft }}>
+                        <div
+                          className="rounded-2xl px-4 py-3"
+                          style={{ background: meta?.soft || theme.bgSoft }}
+                        >
                           <div className="text-xs" style={{ color: theme.textSoft }}>
                             シフト
                           </div>
