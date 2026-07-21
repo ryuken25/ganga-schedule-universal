@@ -7,32 +7,32 @@ export const SHIFT_META: Record<
   day: {
     labelJp: '日勤',
     labelId: 'Shift Siang',
-    color: '#38bdf8',
-    soft: 'rgba(56, 189, 248, 0.18)',
+    color: '#4ea8de',
+    soft: 'rgba(78, 168, 222, 0.16)',
   },
   night_in: {
     labelJp: '夜勤入',
     labelId: 'Masuk Malam',
-    color: '#a78bfa',
-    soft: 'rgba(167, 139, 250, 0.2)',
+    color: '#9b5de5',
+    soft: 'rgba(155, 93, 229, 0.16)',
   },
   night_out: {
     labelJp: '夜勤明',
     labelId: 'Selesai Malam',
-    color: '#fb923c',
-    soft: 'rgba(251, 146, 60, 0.2)',
+    color: '#f4a261',
+    soft: 'rgba(244, 162, 97, 0.16)',
   },
   off: {
     labelJp: '休み',
     labelId: 'Libur',
-    color: '#94a3b8',
-    soft: 'rgba(148, 163, 184, 0.18)',
+    color: '#8d99ae',
+    soft: 'rgba(141, 153, 174, 0.16)',
   },
   paid_leave: {
     labelJp: '有給',
     labelId: 'Cuti',
-    color: '#fbbf24',
-    soft: 'rgba(251, 191, 36, 0.2)',
+    color: '#e9c46a',
+    soft: 'rgba(233, 196, 106, 0.18)',
   },
 };
 
