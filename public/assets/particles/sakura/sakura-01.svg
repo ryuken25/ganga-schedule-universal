@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="p1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFB7C5"/>
+      <stop offset="70%" stop-color="#FF8FAB"/>
+      <stop offset="100%" stop-color="#FF6B8A" stop-opacity="0.8"/>
+    </radialGradient>
+  </defs>
+  <!-- 5 petal sakura -->
+  <g fill="url(#p1)" stroke="#FF8FAB" stroke-width="0.5" opacity="0.95">
+    <ellipse cx="32" cy="18" rx="10" ry="16" transform="rotate(0 32 32)"/>
+    <ellipse cx="32" cy="18" rx="10" ry="16" transform="rotate(72 32 32)"/>
+    <ellipse cx="32" cy="18" rx="10" ry="16" transform="rotate(144 32 32)"/>
+    <ellipse cx="32" cy="18" rx="10" ry="16" transform="rotate(216 32 32)"/>
+    <ellipse cx="32" cy="18" rx="10" ry="16" transform="rotate(288 32 32)"/>
+  </g>
+  <circle cx="32" cy="32" r="5" fill="#FFEEF2"/>
+  <circle cx="32" cy="32" r="2.5" fill="#FFB7C5"/>
+</svg>

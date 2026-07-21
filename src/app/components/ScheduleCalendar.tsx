@@ -15,13 +15,15 @@ import {
 } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import SeasonalParticles from '@/components/SeasonalParticles';
 import { getGarbage } from '@/lib/garbage';
 import type { ScheduleDTO } from '@/lib/schedule-service';
+import { SEASONS, seasonForMonth, type SeasonId } from '@/lib/seasons';
 import { SHIFT_META, formatTimeRange, type ShiftId } from '@/lib/shifts';
-import { THEMES, themeForMonth } from '@/lib/themes';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+const SEASON_ORDER: Array<SeasonId | 'auto'> = ['auto', 'spring', 'tsuyu', 'summer', 'autumn', 'winter'];
 
 type ApiResponse = {
   ok: boolean;
@@ -48,11 +50,29 @@ export default function ScheduleCalendar() {
     soft: string;
   } | null>(null);
   const [mode, setMode] = useState<Mode>('work');
-  const [dir, setDir] = useState<1 | -1>(1);
+  const [seasonLock, setSeasonLock] = useState<SeasonId | 'auto'>('auto');
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth() + 1;
-  const theme = THEMES[themeForMonth(month)];
+  const seasonId = seasonLock === 'auto' ? seasonForMonth(month) : seasonLock;
+  const theme = SEASONS[seasonId];
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('ganga-season') as SeasonId | 'auto' | null;
+      if (saved && (saved === 'auto' || SEASONS[saved as SeasonId])) setSeasonLock(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ganga-season', seasonLock);
+    } catch {
+      // ignore
+    }
+  }, [seasonLock]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,168 +106,125 @@ export default function ScheduleCalendar() {
     return eachDayOfInterval({ start, end });
   }, [cursor]);
 
-  function goMonth(next: Date, direction: 1 | -1) {
-    setDir(direction);
+  function goMonth(next: Date) {
     setCursor(next);
     setSelected(null);
     setSelectedGarbage(null);
   }
 
-  const themeStyle = {
-    '--g-primary': theme.primary,
-    '--g-secondary': theme.secondary,
-    '--g-accent': theme.accent,
-    '--g-card': theme.card,
-    '--g-text': theme.text,
-    '--g-muted': theme.muted,
-    '--g-glow': theme.glow,
-    '--g-bg': theme.bg,
-    '--g-bg-to': theme.bgTo,
-    color: theme.text,
-    backgroundColor: theme.bg,
-  } as React.CSSProperties;
-
   return (
-    <div className="relative min-h-screen overflow-hidden" style={themeStyle}>
-      {/* Cross-fade pastel backgrounds so month changes feel full-theme */}
-      <AnimatePresence mode="sync" initial={false}>
-        <motion.div
-          key={`bg-${theme.id}`}
-          className="absolute inset-0 -z-20"
-          initial={{ opacity: 0, scale: 1.03 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.99 }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          style={{
-            background: `linear-gradient(155deg, ${theme.bg} 0%, ${theme.bgMid} 42%, ${theme.bgTo} 78%, ${theme.accent} 120%)`,
-          }}
-        />
-      </AnimatePresence>
-      <motion.div
-        key={`glow-${theme.id}`}
-        className="pointer-events-none absolute inset-0 -z-10"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 0.85 }}
-        transition={{ duration: 0.6 }}
-        style={{
-          background: `radial-gradient(ellipse at 18% 8%, ${theme.glow}, transparent 46%), radial-gradient(ellipse at 85% 0%, ${theme.glow}, transparent 42%), radial-gradient(ellipse at 50% 100%, ${theme.glow}, transparent 50%)`,
-        }}
-      />
-      <ParticleField key={`p-${theme.id}`} kind={theme.particle} color={theme.primary} />
+    <div
+      className="relative min-h-screen overflow-x-hidden transition-[background,color] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+      style={{
+        background: theme.bg,
+        color: theme.text,
+        fontFamily: '"Zen Maru Gothic", "Noto Sans JP", system-ui, sans-serif',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      <SeasonalParticles key={seasonId} season={seasonId} />
 
-      <div className="relative mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
-        <header className="mb-6 text-center sm:mb-8">
-          <motion.h1
-            key={`title-${theme.id}`}
-            initial={{ opacity: 0.4, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35 }}
-            className="text-3xl font-semibold tracking-tight sm:text-4xl"
-            style={{ color: theme.text }}
-          >
-            ガンガのスケジュール
-          </motion.h1>
-          <p className="mt-1 text-sm" style={{ color: theme.muted }}>
-            Ganga&apos;s Schedule
-          </p>
-        </header>
-
-        <motion.div
-          key={`nav-${theme.id}`}
-          initial={{ opacity: 0.5, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/60 p-3 shadow-sm backdrop-blur-md sm:p-4"
-          style={{
-            background: theme.card,
-            boxShadow: `0 10px 40px ${theme.glow}`,
-            borderColor: `${theme.primary}33`,
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => goMonth(subMonths(cursor, 1), -1)}
-              className="rounded-xl border p-2 transition hover:brightness-105"
-              style={{
-                borderColor: `${theme.primary}40`,
-                background: `${theme.accent}99`,
-                color: theme.text,
-              }}
-              aria-label="前の月"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => goMonth(addMonths(cursor, 1), 1)}
-              className="rounded-xl border p-2 transition hover:brightness-105"
-              style={{
-                borderColor: `${theme.primary}40`,
-                background: `${theme.accent}99`,
-                color: theme.text,
-              }}
-              aria-label="次の月"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
+      <div className="relative z-[1] mx-auto min-h-screen max-w-[520px] px-3.5 pb-10 pt-4 sm:px-4">
+        <header className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-[1.35rem] font-bold leading-tight tracking-wide" style={{ color: theme.text }}>
+              ガンガのスケジュール
+            </h1>
             <AnimatePresence mode="wait" initial={false}>
-              <motion.div
+              <motion.p
                 key={`${year}-${month}`}
-                initial={{ opacity: 0, x: dir * 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: dir * -18 }}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.28 }}
-                className="ml-1 text-lg font-semibold sm:text-xl"
+                className="mt-1 text-sm"
+                style={{ color: theme.textSoft }}
               >
-                {format(cursor, 'yyyy年 M月')}
-              </motion.div>
+                {year}年 {month}月 · {theme.emoji} {theme.label}
+              </motion.p>
             </AnimatePresence>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMode((m) => (m === 'work' ? 'garbage' : 'work'))}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition',
-                mode === 'garbage'
-                  ? 'border-transparent text-white'
-                  : 'border-black/5 bg-white/50 text-[var(--g-text)] hover:bg-white/80',
-              )}
-              style={
-                mode === 'garbage'
-                  ? { background: `linear-gradient(90deg, ${theme.secondary}, ${theme.primary})` }
-                  : undefined
-              }
-            >
-              <Trash2 className="h-4 w-4" />
-              ゴミ予定
-            </button>
-            <button
-              type="button"
-              onClick={() => goMonth(new Date(today.getFullYear(), today.getMonth(), 1), 1)}
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-sm"
-              style={{ background: `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})` }}
-            >
-              今日
-            </button>
+          <div
+            className="flex flex-wrap justify-end gap-1 rounded-2xl border p-1 shadow-sm"
+            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow }}
+          >
+            {SEASON_ORDER.map((s) => {
+              const active = seasonLock === s;
+              const label =
+                s === 'auto' ? '自動' : s === 'spring' ? '🌸' : s === 'tsuyu' ? '☔' : s === 'summer' ? '☀️' : s === 'autumn' ? '🍁' : '❄️';
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSeasonLock(s)}
+                  className="rounded-xl px-2 py-1 text-xs font-medium transition"
+                  style={{
+                    background: active ? theme.accentSoft : 'transparent',
+                    color: active ? theme.text : theme.textSoft,
+                  }}
+                  title={s}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-        </motion.div>
+        </header>
+
+        <nav className="mb-4 flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => goMonth(subMonths(cursor, 1))}
+            className="rounded-2xl border px-3 py-2 shadow-sm transition active:scale-95"
+            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow, color: theme.text }}
+            aria-label="前の月"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode((m) => (m === 'work' ? 'garbage' : 'work'))}
+            className="inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-semibold shadow-sm transition active:scale-95"
+            style={{
+              background: mode === 'garbage' ? theme.accentSoft : theme.card,
+              borderColor: theme.border,
+              boxShadow: theme.shadow,
+              color: theme.text,
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            ゴミ予定
+          </button>
+          <button
+            type="button"
+            onClick={() => goMonth(new Date(today.getFullYear(), today.getMonth(), 1))}
+            className="rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition active:scale-95"
+            style={{ background: theme.accent, boxShadow: theme.shadow }}
+          >
+            今日
+          </button>
+          <button
+            type="button"
+            onClick={() => goMonth(addMonths(cursor, 1))}
+            className="rounded-2xl border px-3 py-2 shadow-sm transition active:scale-95"
+            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow, color: theme.text }}
+            aria-label="次の月"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </nav>
 
         {mode === 'work' && (
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-3 flex flex-wrap justify-center gap-1.5">
             {(Object.keys(SHIFT_META) as ShiftId[]).map((id) => (
               <span
                 key={id}
-                className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs backdrop-blur"
-                style={{
-                  background: SHIFT_META[id].soft,
-                  borderColor: `${theme.primary}22`,
-                  color: theme.text,
-                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]"
+                style={{ background: SHIFT_META[id].soft, color: theme.text }}
               >
-                <span className="h-2 w-2 rounded-full" style={{ background: SHIFT_META[id].color }} />
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: SHIFT_META[id].color }} />
                 {SHIFT_META[id].labelJp}
               </span>
             ))}
@@ -256,21 +233,20 @@ export default function ScheduleCalendar() {
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${year}-${month}-${mode}-${theme.id}`}
-            initial={{ opacity: 0, y: 16, scale: 0.985 }}
+            key={`${year}-${month}-${mode}-${seasonId}`}
+            initial={{ opacity: 0, y: 14, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.99 }}
             transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden rounded-3xl border shadow-sm backdrop-blur-md"
-            style={{
-              background: theme.card,
-              boxShadow: `0 12px 40px ${theme.glow}`,
-              borderColor: `${theme.primary}33`,
-            }}
+            className="overflow-hidden rounded-[18px] border shadow-sm"
+            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow }}
           >
-            <div className="grid grid-cols-7 border-b border-black/5 text-center text-xs font-medium text-[var(--g-muted)] sm:text-sm">
+            <div
+              className="grid grid-cols-7 border-b text-center text-xs font-medium sm:text-sm"
+              style={{ borderColor: theme.border, color: theme.textSoft, background: theme.bgSoft }}
+            >
               {WEEKDAYS.map((d) => (
-                <div key={d} className="px-1 py-3">
+                <div key={d} className="px-1 py-2.5">
                   {d}
                 </div>
               ))}
@@ -281,18 +257,20 @@ export default function ScheduleCalendar() {
                 {Array.from({ length: 35 }).map((_, i) => (
                   <div
                     key={i}
-                    className="min-h-[84px] animate-pulse border border-black/5 bg-white/40 p-2 sm:min-h-[100px]"
+                    className="min-h-[74px] animate-pulse border p-1.5 sm:min-h-[88px]"
+                    style={{ borderColor: `${theme.border}`, background: theme.bgSoft }}
                   />
                 ))}
               </div>
             ) : error && mode === 'work' ? (
-              <div className="p-8 text-center text-sm text-rose-500">
+              <div className="p-8 text-center text-sm" style={{ color: '#e11d48' }}>
                 {error}
                 <div className="mt-3">
                   <button
                     type="button"
                     onClick={load}
-                    className="rounded-xl bg-black/5 px-4 py-2 text-[var(--g-text)]"
+                    className="rounded-xl px-4 py-2"
+                    style={{ background: theme.bgSoft, color: theme.text }}
                   >
                     もう一度
                   </button>
@@ -308,7 +286,6 @@ export default function ScheduleCalendar() {
                   const garbage = getGarbage(day.getFullYear(), day.getMonth() + 1, day.getDate());
                   const shiftId = (schedule?.shiftId || '') as ShiftId;
                   const meta = SHIFT_META[shiftId];
-
                   const clickable = mode === 'garbage' ? !!garbage && inMonth : !!schedule;
 
                   return (
@@ -332,15 +309,15 @@ export default function ScheduleCalendar() {
                         }
                       }}
                       className={cn(
-                        'min-h-[84px] border border-black/5 p-1.5 text-left transition sm:min-h-[104px] sm:p-2',
+                        'min-h-[74px] border p-1.5 text-left transition sm:min-h-[88px] sm:p-2',
                         inMonth ? 'opacity-100' : 'opacity-30',
-                        clickable ? 'cursor-pointer hover:bg-white/50' : 'cursor-default',
+                        clickable ? 'cursor-pointer hover:brightness-[0.99]' : 'cursor-default',
                       )}
-                      style={
-                        isToday
-                          ? { boxShadow: `inset 0 0 0 1.5px ${theme.primary}` }
-                          : undefined
-                      }
+                      style={{
+                        borderColor: theme.border,
+                        background: isToday ? theme.bgSoft : 'transparent',
+                        boxShadow: isToday ? `inset 0 0 0 1.5px ${theme.accent}` : undefined,
+                      }}
                     >
                       <div className="mb-1 flex items-center justify-between">
                         <span
@@ -348,7 +325,7 @@ export default function ScheduleCalendar() {
                             'inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold',
                             isToday && 'text-white',
                           )}
-                          style={isToday ? { background: theme.primary } : undefined}
+                          style={isToday ? { background: theme.accent } : { color: theme.text }}
                         >
                           {format(day, 'd')}
                         </span>
@@ -363,9 +340,6 @@ export default function ScheduleCalendar() {
                             <div className="font-semibold" style={{ color: garbage.color }}>
                               {garbage.icon} {garbage.text}
                             </div>
-                            <div className="mt-0.5 hidden text-[10px] opacity-80 sm:block">
-                              {garbage.note}
-                            </div>
                           </div>
                         ) : null
                       ) : schedule && meta ? (
@@ -376,7 +350,7 @@ export default function ScheduleCalendar() {
                           <div className="font-semibold" style={{ color: meta.color }}>
                             {meta.labelJp}
                           </div>
-                          <div className="mt-0.5 hidden text-[10px] opacity-80 sm:block">
+                          <div className="mt-0.5 hidden text-[10px] opacity-75 sm:block" style={{ color: theme.textSoft }}>
                             {formatTimeRange(schedule.timeStart, schedule.timeEnd)}
                           </div>
                         </div>
@@ -388,12 +362,16 @@ export default function ScheduleCalendar() {
             )}
           </motion.div>
         </AnimatePresence>
+
+        <p className="mt-5 text-center text-[11px]" style={{ color: theme.textSoft }}>
+          触ってみてね · 粒子がついてくるよ
+        </p>
       </div>
 
       <AnimatePresence>
         {(selected || selectedGarbage) && (
           <motion.div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 backdrop-blur-[2px] sm:items-center"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 p-4 backdrop-blur-[2px] sm:items-center"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -407,15 +385,15 @@ export default function ScheduleCalendar() {
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 16, opacity: 0, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-              className="w-full max-w-md rounded-3xl border border-white/70 p-5 shadow-2xl"
-              style={{ background: theme.card, color: theme.text }}
+              className="w-full max-w-md rounded-[18px] border p-5 shadow-2xl"
+              style={{ background: theme.card, color: theme.text, borderColor: theme.border, boxShadow: theme.shadow }}
               onClick={(e) => e.stopPropagation()}
             >
               {selectedGarbage ? (
                 <>
                   <div className="mb-4 flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs tracking-wider text-[var(--g-muted)]">
+                      <div className="text-xs" style={{ color: theme.textSoft }}>
                         {selectedGarbage.weekday}
                       </div>
                       <h2 className="text-xl font-semibold">{selectedGarbage.date}</h2>
@@ -423,27 +401,27 @@ export default function ScheduleCalendar() {
                     <button
                       type="button"
                       onClick={() => setSelectedGarbage(null)}
-                      className="rounded-xl border border-black/5 bg-white/50 p-2"
+                      className="rounded-xl border p-2"
+                      style={{ borderColor: theme.border, background: theme.bgSoft }}
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <div
-                    className="rounded-2xl px-4 py-3"
-                    style={{ background: selectedGarbage.soft }}
-                  >
-                    <div className="text-xs text-[var(--g-muted)]">ゴミの日</div>
+                  <div className="rounded-2xl px-4 py-3" style={{ background: selectedGarbage.soft }}>
+                    <div className="text-xs" style={{ color: theme.textSoft }}>
+                      ゴミの日
+                    </div>
                     <div className="text-lg font-semibold" style={{ color: selectedGarbage.color }}>
                       {selectedGarbage.icon} {selectedGarbage.text}
                     </div>
-                    <div className="text-[var(--g-muted)]">{selectedGarbage.note}</div>
+                    <div style={{ color: theme.textSoft }}>{selectedGarbage.note}</div>
                   </div>
                 </>
               ) : selected ? (
                 <>
                   <div className="mb-4 flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs tracking-wider text-[var(--g-muted)]">
+                      <div className="text-xs" style={{ color: theme.textSoft }}>
                         {selected.weekdayJp || ''}
                       </div>
                       <h2 className="text-xl font-semibold">{selected.date}</h2>
@@ -451,7 +429,8 @@ export default function ScheduleCalendar() {
                     <button
                       type="button"
                       onClick={() => setSelected(null)}
-                      className="rounded-xl border border-black/5 bg-white/50 p-2"
+                      className="rounded-xl border p-2"
+                      style={{ borderColor: theme.border, background: theme.bgSoft }}
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -460,30 +439,35 @@ export default function ScheduleCalendar() {
                     const meta = SHIFT_META[selected.shiftId as ShiftId];
                     return (
                       <div className="space-y-3 text-sm">
-                        <div
-                          className="rounded-2xl px-4 py-3"
-                          style={{ background: meta?.soft || 'rgba(0,0,0,0.04)' }}
-                        >
-                          <div className="text-xs text-[var(--g-muted)]">シフト</div>
+                        <div className="rounded-2xl px-4 py-3" style={{ background: meta?.soft || theme.bgSoft }}>
+                          <div className="text-xs" style={{ color: theme.textSoft }}>
+                            シフト
+                          </div>
                           <div className="text-lg font-semibold" style={{ color: meta?.color }}>
                             {selected.shiftJp}
                           </div>
-                          <div className="text-[var(--g-muted)]">{meta?.labelId}</div>
+                          <div style={{ color: theme.textSoft }}>{meta?.labelId}</div>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="rounded-2xl bg-black/[0.03] px-4 py-3">
-                            <div className="text-xs text-[var(--g-muted)]">時間</div>
+                          <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
+                            <div className="text-xs" style={{ color: theme.textSoft }}>
+                              時間
+                            </div>
                             <div className="font-medium">
                               {formatTimeRange(selected.timeStart, selected.timeEnd)}
                             </div>
                           </div>
-                          <div className="rounded-2xl bg-black/[0.03] px-4 py-3">
-                            <div className="text-xs text-[var(--g-muted)]">部署</div>
+                          <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
+                            <div className="text-xs" style={{ color: theme.textSoft }}>
+                              部署
+                            </div>
                             <div className="font-medium">{selected.department || '—'}</div>
                           </div>
                         </div>
-                        <div className="rounded-2xl bg-black/[0.03] px-4 py-3">
-                          <div className="text-xs text-[var(--g-muted)]">メモ</div>
+                        <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
+                          <div className="text-xs" style={{ color: theme.textSoft }}>
+                            メモ
+                          </div>
                           <div className="font-medium">{selected.note || '—'}</div>
                         </div>
                       </div>
@@ -495,74 +479,6 @@ export default function ScheduleCalendar() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-function ParticleField({ kind, color }: { kind: string; color: string }) {
-  const dots = useMemo(
-    () =>
-      Array.from({ length: 26 }, (_, i) => ({
-        i,
-        left: (i * 37) % 100,
-        top: (i * 53) % 100,
-        size: 3 + (i % 4),
-        delay: (i % 10) * 0.35,
-        dur: 6 + (i % 7),
-      })),
-    [],
-  );
-
-  return (
-    <div className="pointer-events-none fixed inset-0 -z-[5] overflow-hidden motion-reduce:hidden">
-      <style jsx>{`
-        @keyframes floaty {
-          0% {
-            transform: translate3d(0, 0, 0) scale(1);
-            opacity: 0.15;
-          }
-          40% {
-            opacity: 0.7;
-          }
-          100% {
-            transform: translate3d(12px, -28px, 0) scale(1.15);
-            opacity: 0.05;
-          }
-        }
-        @keyframes drift {
-          0% {
-            transform: translate3d(0, 0, 0);
-          }
-          100% {
-            transform: translate3d(-18px, 22px, 0);
-          }
-        }
-      `}</style>
-      {dots.map((d) => (
-        <span
-          key={d.i}
-          className="absolute rounded-full"
-          style={{
-            left: `${d.left}%`,
-            top: `${d.top}%`,
-            width: d.size,
-            height: d.size,
-            background:
-              kind === 'star' || kind === 'firefly'
-                ? `radial-gradient(circle, #fff 0%, ${color} 70%, transparent 100%)`
-                : color,
-            opacity: 0.55,
-            boxShadow:
-              kind === 'star' || kind === 'firefly'
-                ? `0 0 10px ${color}`
-                : `0 0 6px ${color}`,
-            animation:
-              kind === 'snow' || kind === 'rain' || kind === 'leaf'
-                ? `drift ${d.dur}s linear ${d.delay}s infinite alternate`
-                : `floaty ${d.dur}s ease-in-out ${d.delay}s infinite`,
-          }}
-        />
-      ))}
     </div>
   );
 }
