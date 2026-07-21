@@ -27,17 +27,32 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 type ApiResponse = {
   ok: boolean;
+  year?: number;
+  month?: number;
   schedules?: ScheduleDTO[];
   error?: string;
 };
 
 type Mode = 'work' | 'garbage';
 
-export default function ScheduleCalendar() {
+type Props = {
+  initialYear?: number;
+  initialMonth?: number;
+  initialSchedules?: ScheduleDTO[];
+};
+
+export default function ScheduleCalendar({
+  initialYear,
+  initialMonth,
+  initialSchedules = [],
+}: Props) {
   const today = useMemo(() => new Date(), []);
-  const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [items, setItems] = useState<ScheduleDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const bootYear = initialYear ?? today.getFullYear();
+  const bootMonth = initialMonth ?? today.getMonth() + 1;
+
+  const [cursor, setCursor] = useState(() => new Date(bootYear, bootMonth - 1, 1));
+  const [items, setItems] = useState<ScheduleDTO[]>(initialSchedules);
+  const [loading, setLoading] = useState(initialSchedules.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ScheduleDTO | null>(null);
   const [selectedGarbage, setSelectedGarbage] = useState<{
@@ -60,21 +75,31 @@ export default function ScheduleCalendar() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/schedules?year=${year}&month=${month}`, { cache: 'no-store' });
+      const res = await fetch(`/api/schedules?year=${year}&month=${month}`, {
+        cache: 'no-store',
+      });
       const data = (await res.json()) as ApiResponse;
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setItems(data.schedules || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : '読み込みに失敗しました');
-      setItems([]);
+      // keep previous items if any, so UI doesn't go blank on transient error
+      if (!items.length) setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [year, month]);
+  }, [year, month, items.length]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    // If SSR already filled this month, skip first client fetch.
+    const sameBoot = year === bootYear && month === bootMonth && initialSchedules.length > 0;
+    if (sameBoot) {
+      setLoading(false);
+      return;
+    }
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year, month]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, ScheduleDTO>();
