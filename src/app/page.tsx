@@ -2,6 +2,7 @@ import ScheduleCalendar from './components/ScheduleCalendar';
 import { getNearestMonthWithData } from '@/lib/schedule-service';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function HomePage() {
   const now = new Date();

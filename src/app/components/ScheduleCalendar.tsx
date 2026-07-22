@@ -75,15 +75,15 @@ export default function ScheduleCalendar({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/schedules?year=${year}&month=${month}`, {
+      const res = await fetch(`/api/schedules?year=${year}&month=${month}&_=${Date.now()}`, {
         cache: 'no-store',
+        headers: { 'Cache-Control': 'no-store' },
       });
       const data = (await res.json()) as ApiResponse;
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setItems(data.schedules || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : '読み込みに失敗しました');
-      // keep previous items if any, so UI doesn't go blank on transient error
       if (!items.length) setItems([]);
     } finally {
       setLoading(false);
@@ -91,12 +91,7 @@ export default function ScheduleCalendar({
   }, [year, month, items.length]);
 
   useEffect(() => {
-    // If SSR already filled this month, skip first client fetch.
-    const sameBoot = year === bootYear && month === bootMonth && initialSchedules.length > 0;
-    if (sameBoot) {
-      setLoading(false);
-      return;
-    }
+    // Always refresh from API so DB updates (e.g. 30/31) show without redeploy cache issues.
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year, month]);
