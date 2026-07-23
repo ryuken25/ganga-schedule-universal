@@ -39,6 +39,12 @@ interface Ground {
   alpha: number;
   size: number;
   color: string;
+  // set once a broom stroke picks the piece up
+  vx?: number;
+  vy?: number;
+  vr?: number;
+  sw?: boolean;
+  dying?: boolean;
 }
 
 interface Splash {
@@ -65,16 +71,15 @@ interface Runoff {
   vy: number;
 }
 
-interface Part {
-  r: number;
-}
-
 interface Snowman {
   x: number;
-  parts: Part[];
+  /** radii, bottom-first */
+  parts: number[];
   lift: number;
   falling: boolean;
   fallV: number;
+  /** dropped from high enough that landing shatters it */
+  breakOnLand?: boolean;
 }
 
 interface Puff {
@@ -155,6 +160,7 @@ export class ParticleEngine {
   // tool movement memory
   private _broomX = NaN;
   private _shovelX = NaN;
+  private _shovelY = NaN;
 
   // loop
   private _raf = 0;
@@ -171,8 +177,12 @@ export class ParticleEngine {
   private _onResize = () => this._resize();
   private _onVis = () => this._visibility();
   private _onPMove = (e: PointerEvent) => this._movePointer(e.clientX, e.clientY);
-  private _onPDown = (e: PointerEvent) => this._down(e.clientX, e.clientY);
+  private _onPDown = (e: PointerEvent) => this._down(e.clientX, e.clientY, e.target);
   private _onPUp = () => this._up();
+  private _onResetSnow = () => this.resetSnow();
+  private _onScoopToggle = (e: Event) => {
+    this.setScoopMode(!!(e as CustomEvent<{ on?: boolean }>).detail?.on);
+  };
 
   constructor(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -214,7 +224,7 @@ export class ParticleEngine {
   }
 
   resetSnow(): void {
-    this._pack = new Array(this._pack.length).fill(0);
+    this._pack.fill(0);
     this._snowmen = [];
     this._puffs = [];
     this._roll = null;
@@ -231,6 +241,9 @@ export class ParticleEngine {
     window.removeEventListener('pointermove', this._onPMove);
     window.removeEventListener('pointerdown', this._onPDown);
     window.removeEventListener('pointerup', this._onPUp);
+    window.removeEventListener('pointercancel', this._onPUp);
+    window.removeEventListener('gg-reset-snow', this._onResetSnow);
+    window.removeEventListener('gg-scoop-toggle', this._onScoopToggle);
   }
 
   /* ---------------- setup ---------------- */
@@ -260,6 +273,10 @@ export class ParticleEngine {
     window.addEventListener('pointermove', this._onPMove, { passive: true });
     window.addEventListener('pointerdown', this._onPDown, { passive: true });
     window.addEventListener('pointerup', this._onPUp, { passive: true });
+    window.addEventListener('pointercancel', this._onPUp, { passive: true });
+    // UI controls live in React and reach the engine through these.
+    window.addEventListener('gg-reset-snow', this._onResetSnow);
+    window.addEventListener('gg-scoop-toggle', this._onScoopToggle);
   }
 
   private _resize(): void {
@@ -313,39 +330,54 @@ export class ParticleEngine {
 
   /* ---------------- pointer / interaction ---------------- */
 
+  private _colAt(x: number): number {
+    return clamp(Math.floor(x / 12), 0, this._pack.length - 1);
+  }
+
+  /** Y of the snow surface at x, used as the resting line for snowmen. */
+  private _packSurfY(x: number): number {
+    return this._h - 4 - (this._pack.length ? this._pack[this._colAt(x)] : 0);
+  }
+
   private _movePointer(x: number, y: number): void {
     this._px = x;
     this._py = y;
     this._pmoved = performance.now();
 
-    if (this._roll) {
-      this._roll.x = x;
-      const col = clamp(Math.floor(x / 12), 0, this._pack.length - 1);
-      if (this._pack[col] > 3) {
-        this._roll.r = Math.min(24, this._roll.r + 0.5);
-        this._pack[col] = Math.max(0, this._pack[col] - 1.5);
+    if (this._roll && this._pack.length) {
+      if (this._roll.r < 24) {
+        const c = this._colAt(x);
+        const take = Math.min(this._pack[c] || 0, 2.2);
+        this._pack[c] -= take;
+        this._roll.r = Math.min(24, this._roll.r + take * 0.22);
       }
-      this._roll.y = this._h - this._roll.r;
+      this._roll.x = x;
     }
     if (this._grab) {
-      this._grab.x = x;
-      this._grab.lift = Math.max(0, this._h - 40 - y);
+      const g = this._grab;
+      g.x = clamp(x, 6, this._w - 6);
+      g.lift = Math.max(0, this._packSurfY(g.x) - y);
+      g.falling = false;
     }
   }
 
-  private _down(x: number, y: number): void {
+  private _down(x: number, y: number, target?: EventTarget | null): void {
     this._movePointer(x, y);
-    if (this._season !== 'winter') return;
+    if (this._season !== 'winter' || !this._pack.length) return;
+    if (y <= this._h - 90) return;
 
-    if (this._scoop && y > this._h - 90) {
-      this._roll = { x, y: this._h - 6, r: 6 };
-      return;
-    }
-    const sm = this._hitSnowman(x, y);
-    if (sm) {
-      this._grab = sm;
-      sm.falling = false;
-      sm.fallV = 0;
+    const el = target as Element | null;
+    if (el && typeof el.closest === 'function' && el.closest('button,aside,[data-ui],[data-tool]')) return;
+
+    if (this._scoop) {
+      this._roll = { x, y: this._h - 6, r: 4.5 };
+    } else {
+      const sm = this._snowmen.find((s) => Math.abs(s.x - x) < 40);
+      if (sm) {
+        this._grab = sm;
+        sm.falling = false;
+        sm.fallV = 0;
+      }
     }
   }
 
@@ -354,82 +386,96 @@ export class ParticleEngine {
     if (this._grab) this._releaseGrab();
   }
 
+  /** Tap on the pack with no drag: carve a scoop out and drop it as a ball. */
+  private _scoopAt(x: number): void {
+    if (!this._pack.length) return;
+    const c0 = this._colAt(x - 70);
+    const c1 = this._colAt(x + 70);
+    let avail = 0;
+    for (let c = c0; c <= c1; c++) avail += this._pack[c];
+    if (avail < 8) return;
+
+    const take = Math.min(avail, 120);
+    const k = take / avail;
+    for (let c = c0; c <= c1; c++) this._pack[c] -= this._pack[c] * k;
+
+    const r = Math.min(24, 5 + take * 0.16);
+    this._addBall(x, r);
+  }
+
+  /** Stack onto a nearby snowman, else start a new one. */
+  private _addBall(x: number, r: number): void {
+    const st = this._snowmen.find((s) => Math.abs(s.x - x) < 34 && s.parts.length < 4);
+    if (st) {
+      st.parts.push(Math.min(r, st.parts[st.parts.length - 1] * 0.95));
+    } else if (this._snowmen.length < 5) {
+      this._snowmen.push({ x, parts: [r], lift: 0, falling: false, fallV: 0 });
+    }
+  }
+
+  /** Set down next to another snowman: fuse the two stacks. */
+  private _tryMerge(g: Snowman): void {
+    const other = this._snowmen.find(
+      (b) => b !== g && !b.falling && b !== this._grab && Math.abs(b.x - g.x) < 34,
+    );
+    if (!other || other.parts.length + g.parts.length > 4) return;
+    for (const r of g.parts) other.parts.push(Math.min(r, other.parts[other.parts.length - 1] * 0.95));
+    this._snowmen = this._snowmen.filter((b) => b !== g);
+  }
+
   private _finishRoll(): void {
     const roll = this._roll;
     this._roll = null;
-    if (!roll || roll.r < 6) return;
-
-    let target: Snowman | null = null;
-    let best = 40;
-    for (const sm of this._snowmen) {
-      if (sm.parts.length >= 4) continue;
-      const d = Math.abs(sm.x - roll.x);
-      if (d < best) {
-        best = d;
-        target = sm;
-      }
-    }
-    if (target) {
-      const below = target.parts[target.parts.length - 1];
-      target.parts.push({ r: Math.min(roll.r, below.r * 0.92) });
-    } else if (this._snowmen.length < 5) {
-      this._snowmen.push({ x: roll.x, parts: [{ r: roll.r }], lift: 0, falling: false, fallV: 0 });
-    }
+    if (!roll) return;
+    if (roll.r >= 6) this._addBall(roll.x, roll.r);
+    else this._scoopAt(roll.x);
   }
 
   private _releaseGrab(): void {
-    const sm = this._grab;
+    const g = this._grab;
     this._grab = null;
-    if (!sm) return;
-    if (sm.x < 40 || sm.x > this._w - 40) {
-      this._snowmen = this._snowmen.filter((s) => s !== sm);
-      return;
+    if (!g) return;
+    if (g.x < 10 || g.x > this._w - 10) {
+      this._snowmen = this._snowmen.filter((b) => b !== g);
+    } else if ((g.lift || 0) > 2) {
+      g.falling = true;
+      g.fallV = 0.6;
+      g.breakOnLand = g.lift > 55;
+    } else {
+      g.lift = 0;
+      this._tryMerge(g);
     }
-    if (sm.lift > 55) {
-      this._shatter(sm);
-      this._snowmen = this._snowmen.filter((s) => s !== sm);
-      return;
-    }
-    sm.falling = true;
-    sm.fallV = 0;
   }
 
+  /** Burst into puffs and give the snow mass back to the pack underneath. */
   private _shatter(sm: Snowman): void {
-    for (const c of this._partCenters(sm)) {
-      const n = 6 + Math.floor(c.r / 2);
-      for (let i = 0; i < n; i++) {
-        const life = rnd(20, 40);
-        this._puffs.push({
-          x: c.x + rnd(-c.r, c.r),
-          y: c.y + rnd(-c.r, c.r),
-          vx: rnd(-2, 2),
-          vy: rnd(-3, 0),
-          r: rnd(2, 5),
-          life,
-          max: life,
-        });
-      }
+    const total = sm.parts.reduce((a, b) => a + b, 0);
+    const y = this._packSurfY(sm.x);
+    const n = Math.min(18, 7 + Math.round(total * 0.35));
+    for (let i = 0; i < n; i++) {
+      this._puffs.push({
+        x: sm.x + rnd(-12, 12),
+        y: y - rnd(0, total * 0.8),
+        vx: rnd(-2.6, 2.6),
+        vy: rnd(-3.4, -0.5),
+        r: rnd(1.5, 4.2),
+        life: rnd(18, 32),
+        max: 32,
+      });
     }
-  }
-
-  private _hitSnowman(x: number, y: number): Snowman | null {
-    for (const sm of this._snowmen) {
-      for (const c of this._partCenters(sm)) {
-        const dx = x - c.x;
-        const dy = y - c.y;
-        if (dx * dx + dy * dy < c.r * c.r) return sm;
-      }
-    }
-    return null;
+    const c0 = this._colAt(sm.x - 38);
+    const c1 = this._colAt(sm.x + 38);
+    const add = (total * 0.8) / (c1 - c0 + 1);
+    for (let c = c0; c <= c1; c++) this._pack[c] = Math.min(56, this._pack[c] + add);
   }
 
   private _partCenters(sm: Snowman): { x: number; y: number; r: number }[] {
     const out: { x: number; y: number; r: number }[] = [];
-    let cy = this._h - sm.lift;
-    for (const part of sm.parts) {
-      cy -= part.r;
-      out.push({ x: sm.x, y: cy, r: part.r });
-      cy -= part.r;
+    let cy = this._packSurfY(sm.x) + 2 - (sm.lift || 0);
+    for (const r of sm.parts) {
+      cy -= r;
+      out.push({ x: sm.x, y: cy, r });
+      cy -= r * 0.72;
     }
     return out;
   }
@@ -617,8 +663,8 @@ export class ParticleEngine {
       case 'spring':
       case 'autumn':
         this._updateFalling(dt);
-        this._broom(dt);
-        this._drawGround();
+        this._broom();
+        this._stepGround(dt);
         this._drawParticles(dt);
         break;
       case 'summer':
@@ -628,7 +674,7 @@ export class ParticleEngine {
       case 'winter':
         this._updateSnowSim(dt);
         this._drawSnowSurface();
-        this._drawSnowmen(dt);
+        this._drawSnowmen();
         this._drawRoll();
         this._drawPuffs(dt);
         this._drawParticles(dt);
@@ -678,16 +724,20 @@ export class ParticleEngine {
         continue;
       }
       if (p.y >= groundY) {
-        if (this._ground.length < cap) {
-          this._ground.push({
-            x: p.x,
-            y: rnd(this._h - 14, this._h - 4),
-            img: p.img,
-            rot: p.rot,
-            alpha: p.alpha * 0.9,
-            size: p.size,
-            color: FALLBACK[p.kind],
-          });
+        this._ground.push({
+          x: p.x,
+          y: this._h - 9 - Math.random() * 8,
+          img: p.img,
+          rot: p.rot,
+          alpha: 0.95,
+          size: p.size,
+          color: FALLBACK[p.kind],
+        });
+        // over the cap, retire the oldest settled piece rather than refusing new ones
+        const alive = this._ground.reduce((n, g) => (!g.sw && !g.dying ? n + 1 : n), 0);
+        if (alive > cap) {
+          const stale = this._ground.find((g) => !g.sw && !g.dying);
+          if (stale) stale.dying = true;
         }
         this._respawnTop(p);
         continue;
@@ -737,7 +787,8 @@ export class ParticleEngine {
     else if (p.y > this._h + m) p.y = -m;
   }
 
-  private _broom(dt: number): void {
+  /** The broom only nudges what has already settled — airborne petals ignore it. */
+  private _broom(): void {
     const rect = this._rect('gg-broom');
     if (!rect) {
       this._broomX = NaN;
@@ -747,73 +798,52 @@ export class ParticleEngine {
     const bottom = rect.top + rect.height;
     const prev = this._broomX;
     this._broomX = cx;
-    if (bottom <= this._h - 120) return;
     if (Number.isNaN(prev)) return;
+    if (bottom <= this._h - 120) return;
     const move = cx - prev;
     if (Math.abs(move) <= 2) return;
     const dir = Math.sign(move) || 1;
-    const R = 54;
 
-    for (const p of this._ps) {
-      if (p.kind === 'sparkle') continue;
-      const dx = p.x - cx;
-      if (Math.abs(dx) > R || Math.abs(p.y - bottom) > R) continue;
-      p.vx = dir * Math.min(9, 2.5 + Math.abs(dx) * 0.22);
-      p.vy = -rnd(0.6, 1.8);
-      p.alpha -= 0.03 * dt;
-    }
-
-    // sweep accumulated ground piles into motion
-    const kept: Ground[] = [];
     for (const g of this._ground) {
-      const dx = g.x - cx;
-      if (Math.abs(dx) <= R && Math.abs(g.y - bottom) <= R + 40) {
-        this._ps.push({
-          kind: this._season === 'spring' ? 'petal' : 'maple',
-          x: g.x,
-          y: g.y,
-          vx: dir * Math.min(9, 2.5 + Math.abs(dx) * 0.22),
-          vy: -rnd(0.6, 1.8),
-          size: g.size,
-          r: 0,
-          rot: g.rot,
-          spin: rnd(-0.05, 0.05),
-          sway: 0.4,
-          swayPhase: rnd(0, Math.PI * 2),
-          swaySpeed: 0.02,
-          alpha: g.alpha,
-          f: 1,
-          img: g.img,
-        });
-      } else {
-        kept.push(g);
-      }
+      if (g.sw || Math.abs(g.x - cx) >= 54) continue;
+      g.sw = true;
+      g.vx = dir * Math.min(9, 2.5 + Math.abs(move) * 0.22);
+      g.vy = -rnd(0.6, 1.8);
+      g.vr = (Math.random() - 0.5) * 0.4;
     }
-    this._ground = kept;
   }
 
-  private _drawGround(): void {
+  private _stepGround(dt: number): void {
     const ctx = this.ctx;
     for (const g of this._ground) {
+      if (g.sw) {
+        g.vy = (g.vy ?? 0) + 0.18 * dt;
+        g.x += (g.vx ?? 0) * dt;
+        g.y += g.vy * dt;
+        g.rot += (g.vr ?? 0) * dt;
+        g.alpha -= 0.03 * dt;
+      } else if (g.dying) {
+        g.alpha -= 0.02 * dt;
+      }
+      if (g.alpha <= 0) continue;
+
       const img = g.img;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, g.alpha);
       if (img && img.complete && img.naturalWidth > 0) {
-        ctx.save();
-        ctx.globalAlpha = g.alpha;
         ctx.translate(g.x, g.y);
         ctx.rotate(g.rot);
         ctx.drawImage(img, -g.size / 2, -g.size / 2, g.size, g.size);
-        ctx.restore();
       } else {
-        ctx.save();
-        ctx.globalAlpha = g.alpha;
         ctx.fillStyle = g.color;
         ctx.beginPath();
         ctx.ellipse(g.x, g.y, g.size * 0.45, g.size * 0.3, g.rot, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
+    this._ground = this._ground.filter((g) => g.alpha > 0 && g.x > -60 && g.x < this._w + 60);
   }
 
   /* ---------------- winter ---------------- */
@@ -830,8 +860,8 @@ export class ParticleEngine {
       if (p.spin) p.rot += p.spin * dt;
       this._repulse(p, 2.2, dt);
 
-      const col = clamp(Math.floor(p.x / 12), 0, cols - 1);
-      const surfaceY = this._h - pack[col];
+      const col = this._colAt(p.x);
+      const surfaceY = this._h - 3 - pack[col];
       if (p.y >= surfaceY) {
         pack[col] = Math.min(56, pack[col] + p.r * 1.1);
         if (col > 0) pack[col - 1] = Math.min(56, pack[col - 1] + p.r * 0.5);
@@ -854,45 +884,68 @@ export class ParticleEngine {
 
     this._shovel(dt);
 
-    // snowmen fall settle
+    // dropped snowmen fall back to the pack; a long drop bursts on landing
+    const dead: Snowman[] = [];
     for (const sm of this._snowmen) {
-      if (sm.falling) {
-        sm.fallV += 0.5 * dt;
-        sm.lift -= sm.fallV * dt;
-        if (sm.lift <= 0) {
-          sm.lift = 0;
-          sm.falling = false;
-          sm.fallV = 0;
-        }
+      if (sm === this._grab || !sm.falling) continue;
+      sm.fallV = (sm.fallV || 0) + 0.55 * dt;
+      sm.lift = Math.max(0, (sm.lift || 0) - sm.fallV * dt);
+      if (sm.lift > 0) continue;
+      sm.falling = false;
+      sm.fallV = 0;
+      if (sm.breakOnLand) {
+        this._shatter(sm);
+        dead.push(sm);
+      } else {
+        this._tryMerge(sm);
       }
     }
+    if (dead.length) this._snowmen = this._snowmen.filter((b) => !dead.includes(b));
   }
 
   private _shovel(dt: number): void {
     const rect = this._rect('gg-shovel');
     if (!rect) {
       this._shovelX = NaN;
+      this._shovelY = NaN;
       return;
     }
     const cx = rect.left + rect.width / 2;
     const bottom = rect.top + rect.height;
-    const prev = this._shovelX;
+    const prevX = this._shovelX;
+    const prevY = this._shovelY;
     this._shovelX = cx;
+    this._shovelY = bottom;
+    if (Number.isNaN(prevX)) return;
+    // blade has to actually be down in the snow
     if (bottom <= this._h - 130) return;
-    if (Number.isNaN(prev)) return;
-    const move = cx - prev;
-    if (Math.abs(move) < 1) return;
-    const dir = move > 0 ? 1 : -1;
 
-    const cols = this._pack.length;
-    const left = clamp(Math.floor((rect.left) / 12), 0, cols - 1);
-    const right = clamp(Math.floor((rect.left + rect.width) / 12), 0, cols - 1);
-    const amt = Math.min(8, Math.abs(move) * 0.4) * dt;
-    for (let c = left; c <= right; c++) {
-      const take = Math.min(this._pack[c], amt);
-      this._pack[c] -= take;
-      const dest = clamp(c + dir, 0, cols - 1);
-      this._pack[dest] = Math.min(56, this._pack[dest] + take);
+    const dx = cx - prevX;
+    const dy = bottom - (Number.isNaN(prevY) ? bottom : prevY);
+    const mv = Math.abs(dx) + Math.abs(dy);
+    if (mv <= 1.2) return;
+
+    const pack = this._pack;
+    const cols = pack.length;
+    const c0 = this._colAt(cx - 24);
+    const c1 = this._colAt(cx + 24);
+    const sgn = Math.sign(dx) || 1;
+    // Snow leaves the blade and lands just ahead of it, spread over two
+    // columns so a sideways stroke builds a bank instead of a spike.
+    const front = Math.floor((cx + sgn * 38) / 12);
+    const front2 = front + sgn;
+    const inRange = (c: number) => c >= 0 && c < cols;
+    const pushing = Math.abs(dx) > 0.6 && inRange(front);
+
+    for (let c = c0; c <= c1; c++) {
+      const surf = this._h - 3 - pack[c];
+      if (bottom < surf - 8) continue;
+      const edge = c === c0 || c === c1 ? 0.55 : 1;
+      const amt = Math.min(pack[c], (1.4 + mv * 0.35) * dt * edge);
+      pack[c] -= amt;
+      if (!pushing) continue;
+      pack[front] = Math.min(56, pack[front] + amt * (inRange(front2) ? 0.65 : 1));
+      if (inRange(front2)) pack[front2] = Math.min(56, pack[front2] + amt * 0.35);
     }
   }
 
@@ -910,7 +963,7 @@ export class ParticleEngine {
 
     const ctx = this.ctx;
     const pts: { x: number; y: number }[] = [];
-    for (let c = 0; c < cols; c++) pts.push({ x: c * 12 + 6, y: this._h - pack[c] });
+    for (let c = 0; c < cols; c++) pts.push({ x: c * 12 + 6, y: this._h - 3 - pack[c] });
 
     ctx.save();
     ctx.beginPath();
@@ -933,71 +986,72 @@ export class ParticleEngine {
     ctx.restore();
   }
 
-  private _drawSnowmen(dt: number): void {
+  private _drawSnowmen(): void {
     const ctx = this.ctx;
     for (const sm of this._snowmen) {
       const centers = this._partCenters(sm);
+      const stacked = centers.length >= 2;
       for (let i = 0; i < centers.length; i++) {
-        const c = centers[i];
+        const { x, y, r } = centers[i];
         ctx.save();
         ctx.beginPath();
-        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
+        ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(160,202,238,0.8)';
+        ctx.strokeStyle = 'rgba(170,198,228,.8)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
-        // shine arc top-left
+        // soft sheen along the lower-right
         ctx.beginPath();
-        ctx.arc(c.x, c.y, c.r * 0.72, Math.PI * 0.9, Math.PI * 1.35);
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(190,214,240,.5)';
+        ctx.arc(x + r * 0.25, y + r * 0.25, r * 0.7, 0.3, 1.8);
         ctx.stroke();
-        ctx.restore();
 
-        const isTop = i === centers.length - 1;
-        if (isTop && centers.length >= 2) this._drawFace(c.x, c.y, c.r);
+        // face rides the topmost ball
+        if (stacked && i === centers.length - 1) {
+          ctx.fillStyle = '#3A4A5A';
+          ctx.beginPath();
+          ctx.arc(x - r * 0.32, y - r * 0.12, Math.max(1.2, r * 0.09), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x + r * 0.32, y - r * 0.12, Math.max(1.2, r * 0.09), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.fillStyle = '#E8853C';
+          ctx.moveTo(x, y + r * 0.08);
+          ctx.lineTo(x + r * 0.85, y + r * 0.22);
+          ctx.lineTo(x, y + r * 0.3);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // twig arms come off the base ball
+        if (stacked && i === 0) {
+          ctx.strokeStyle = '#8A6244';
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x - r * 0.9, y - r * 0.2);
+          ctx.lineTo(x - r * 1.7, y - r * 0.9);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x + r * 0.9, y - r * 0.2);
+          ctx.lineTo(x + r * 1.7, y - r * 0.9);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     }
-    void dt;
-  }
-
-  private _drawFace(x: number, y: number, r: number): void {
-    const ctx = this.ctx;
-    ctx.save();
-    // eyes
-    ctx.fillStyle = '#26313A';
-    ctx.beginPath();
-    ctx.arc(x - r * 0.35, y - r * 0.15, r * 0.11, 0, Math.PI * 2);
-    ctx.arc(x + r * 0.35, y - r * 0.15, r * 0.11, 0, Math.PI * 2);
-    ctx.fill();
-    // nose
-    ctx.fillStyle = '#F0863F';
-    ctx.beginPath();
-    ctx.moveTo(x, y + r * 0.05);
-    ctx.lineTo(x + r * 0.55, y + r * 0.12);
-    ctx.lineTo(x, y + r * 0.22);
-    ctx.closePath();
-    ctx.fill();
-    // arms
-    ctx.strokeStyle = '#8A5A34';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x - r, y);
-    ctx.lineTo(x - r * 1.9, y - r * 0.4);
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + r * 1.9, y - r * 0.4);
-    ctx.stroke();
-    ctx.restore();
   }
 
   private _drawRoll(): void {
     const roll = this._roll;
     if (!roll) return;
     const ctx = this.ctx;
+    const y = this._packSurfY(roll.x) - roll.r;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(roll.x, roll.y, roll.r, 0, Math.PI * 2);
+    ctx.arc(roll.x, y, roll.r, 0, Math.PI * 2);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.strokeStyle = 'rgba(160,202,238,0.8)';

@@ -24,7 +24,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   const [month, setMonth] = useState(initialMonth - 1);
   const [schedules, setSchedules] = useState<ScheduleDTO[]>(initialSchedules);
   const [, setLoading] = useState(false);
-  const [seasonOverride, setSeasonOverride] = useState<'auto' | SeasonKey>('auto');
+  const [seasonOverride] = useState<'auto' | SeasonKey>('auto');
   const [mode, setMode] = useState<ViewMode>('shift');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [lang, setLang] = useState<LangKey>('jp');
@@ -58,8 +58,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     try {
       const sl = localStorage.getItem('gg-lang');
       if (sl === 'id' || sl === 'jp') setLang(sl);
-      const ss = localStorage.getItem('gg-season');
-      if (ss) setSeasonOverride(ss as 'auto' | SeasonKey);
+      void localStorage.getItem('gg-season');
       const sm = localStorage.getItem('gg-mode');
       if (sm === 'shift' || sm === 'gomi') setMode(sm);
     } catch {}
@@ -93,20 +92,26 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     setWxStatus('loading');
     fetch('/api/weather?kind=daily')
       .then(r => r.json())
-      .then(data => {
-        if (data.payload) {
-          const D = data.payload.daily || {};
-          const cur = data.payload.current || null;
+      .then(res => {
+        const j = res?.data;
+        if (res?.ok && j?.daily) {
+          const D = j.daily;
+          const cur = j.current || null;
           const map: Record<string, DailyWx> = {};
           (D.time || []).forEach((t: string, i: number) => {
-            map[t] = { code: D.weather_code[i], tx: D.temperature_2m_max[i], tn: D.temperature_2m_min[i], pop: (D.precipitation_probability_max || [])[i] ?? null };
+            map[t] = {
+              code: (D.weather_code || [])[i] ?? 0,
+              tx: (D.temperature_2m_max || [])[i],
+              tn: (D.temperature_2m_min || [])[i],
+              pop: (D.precipitation_probability_max || [])[i] ?? null,
+            };
           });
           setWxDaily(map);
           if (cur) setWxCur({ temp: cur.temperature_2m, code: cur.weather_code });
           setWxStatus('ok');
         } else { setWxStatus('err'); }
       })
-      .catch(() => setWxStatus('err'));
+      .catch(() => { wxFetchedRef.current = false; setWxStatus('err'); });
   }, []);
 
   const fetchWxFull = useCallback(() => {
@@ -115,14 +120,17 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     setWxFullStatus('loading');
     fetch('/api/weather?kind=current')
       .then(r => r.json())
-      .then(data => {
-        if (data.payload) {
-          const j = data.payload;
+      .then(res => {
+        const j = res?.data;
+        if (res?.ok && j?.current) {
           const H = j.hourly || {};
           const times: string[] = H.time || [];
-          const now = new Date();
+          // Times come back in Asia/Tokyo without an offset, so comparing via
+          // `new Date()` would use the viewer's zone. current.time is the same
+          // clock, so a lexicographic ISO compare stays correct anywhere.
+          const nowTokyo: string = j.current.time || '';
           const hours: HourlySlot[] = [];
-          let i0 = times.findIndex((tt: string) => new Date(tt) >= now);
+          let i0 = times.findIndex((tt: string) => tt >= nowTokyo);
           if (i0 < 0) i0 = 0;
           for (let i = i0; i < times.length && hours.length < 8; i += 2) {
             const [, col] = wxInfo((H.weather_code || [])[i]);
@@ -253,7 +261,6 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     if (todayWx?.pop != null) chipText += '・' + (lang === 'id' ? '' : L.rain + ' ') + todayWx.pop + '%';
   }
 
-  const seasonKeys: Array<'auto' | SeasonKey> = ['auto', 'spring', 'tsuyu', 'summer', 'autumn', 'winter'];
 
   let wxPopTemp = '…', wxPopCond = L.loading, wxPopDotColor: string | null = null;
   let wxRows: Array<{ k: string; v: string }> = [], wxHours: HourlySlot[] = [];
@@ -292,37 +299,24 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 
       <div style={{ position: 'relative', zIndex: 3, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start', gap: '20px', maxWidth: '948px', margin: '0 auto', padding: 'calc(env(safe-area-inset-top,0px) + 16px) 14px calc(env(safe-area-inset-bottom,0px) + 84px)' }}>
         <div style={{ flex: '1 1 340px', maxWidth: '552px', minWidth: 0 }}>
-          <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-            <div>
-              <h1 style={{ margin: 0, fontSize: 'clamp(1.12rem,4.4vw,1.36rem)', fontWeight: 900, letterSpacing: '.02em', color: 'var(--gg-text)', lineHeight: 1.3, transition: 'color .6s ease' }}>{L.title}</h1>
-              <p ref={labelRef} style={{ margin: '3px 0 0', fontSize: '.86rem', fontWeight: 600, color: 'var(--gg-tsoft)', transition: 'color .6s ease' }}>
-                {L.fmtMonth(year, month)} · <span style={{ color: 'var(--gg-acc)', transition: 'color .6s ease' }}>{L.seasonTag[seasonKey]}</span>
-              </p>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', background: 'rgba(255,255,255,.82)', padding: '4px', borderRadius: '16px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', transition: 'border-color .6s, box-shadow .6s' }}>
-              {seasonKeys.map(k => (
-                <button key={k} onClick={() => { setSeasonOverride(k); persist('gg-season', k); }} title={L.seasonBtn[k]}
-                  style={{ border: 'none', minWidth: '28px', height: '28px', padding: lang === 'id' ? '0 6px' : '0 9px', borderRadius: '999px', fontSize: lang === 'id' ? '.64rem' : '.74rem', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer', transition: 'background .25s, color .25s', background: seasonOverride === k ? 'var(--gg-acc)' : 'transparent', color: seasonOverride === k ? '#fff' : 'var(--gg-tsoft)' }}>
-                  {L.seasonBtn[k]}
-                </button>
-              ))}
-            </div>
+          <header style={{ marginBottom: '12px' }}>
+            <h1 style={{ margin: 0, fontSize: 'clamp(1.12rem,4.4vw,1.36rem)', fontWeight: 900, letterSpacing: '.02em', color: 'var(--gg-text)', lineHeight: 1.3, transition: 'color .6s ease' }}>{L.title}</h1>
+            <p ref={labelRef} style={{ margin: '3px 0 0', fontSize: '.86rem', fontWeight: 600, color: 'var(--gg-tsoft)', transition: 'color .6s ease' }}>
+              {L.fmtMonth(year, month)} · <span style={{ color: 'var(--gg-acc)', transition: 'color .6s ease' }}>{L.seasonTag[seasonKey]}</span>
+            </p>
           </header>
 
-          <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-            <div style={{ display: 'flex', gap: '7px' }}>
-              <NBtn onClick={prevMonth} label="‹" />
-              <NBtn onClick={goToday} label={L.today} wide />
-              <NBtn onClick={nextMonth} label="›" />
-              <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: '38px', padding: '0 12px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: '13px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s' }}>
-                {chipDotColor && <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
-                {chipText}
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: '7px', alignItems: 'center' }}>
-              <Tog left="JP" right="ID" isRight={lang === 'id'} w={84} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" />
-              <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={150} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" />
-            </div>
+          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : '4px', marginBottom: '14px' }}>
+            <NBtn onClick={prevMonth} label="‹" small={!isDesktop} />
+            <NBtn onClick={goToday} label={L.today} wide small={!isDesktop} />
+            <NBtn onClick={nextMonth} label="›" small={!isDesktop} />
+            <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: isDesktop ? '38px' : '32px', padding: isDesktop ? '0 12px' : '0 8px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: isDesktop ? '13px' : '10px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '4px', fontSize: isDesktop ? '.78rem' : '.68rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s', whiteSpace: 'nowrap', flex: '0 0 auto' }}>
+              {chipDotColor && <span style={{ width: isDesktop ? '10px' : '8px', height: isDesktop ? '10px' : '8px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
+              {isDesktop ? chipText : (wxCur ? `${Math.round(wxCur.temp)}°` : '...')}
+            </button>
+            <div style={{ flex: 1 }} />
+            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : 62} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
+            <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : 106} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
           </nav>
 
           <div ref={cardRef} style={{ position: 'relative' }}>
@@ -444,16 +438,22 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   );
 }
 
-function NBtn({ onClick, label, wide }: { onClick: () => void; label: string; wide?: boolean }) {
-  return <button onClick={onClick} style={{ minWidth: wide ? '66px' : '44px', height: '38px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: wide ? '.85rem' : '1.25rem', fontWeight: wide ? 700 : 600, borderRadius: '13px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s' }}>{label}</button>;
+function NBtn({ onClick, label, wide, small }: { onClick: () => void; label: string; wide?: boolean; small?: boolean }) {
+  const h = small ? '32px' : '38px';
+  const mw = wide ? (small ? '50px' : '66px') : (small ? '32px' : '44px');
+  const fs = wide ? (small ? '.74rem' : '.85rem') : (small ? '1.05rem' : '1.25rem');
+  const br = small ? '10px' : '13px';
+  return <button onClick={onClick} style={{ minWidth: mw, height: h, border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: fs, fontWeight: wide ? 700 : 600, borderRadius: br, boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s', padding: 0, flex: '0 0 auto' }}>{label}</button>;
 }
 
-function Tog({ left, right, isRight, w, onL, onR, acc }: { left: string; right: string; isRight: boolean; w: number; onL: () => void; onR: () => void; acc: string }) {
+function Tog({ left, right, isRight, w, onL, onR, acc, small }: { left: string; right: string; isRight: boolean; w: number; onL: () => void; onR: () => void; acc: string; small?: boolean }) {
+  const h = small ? '30px' : '36px';
+  const fs = small ? '.68rem' : '.8rem';
   return (
-    <div style={{ position: 'relative', display: 'flex', width: `${w}px`, height: '36px', background: 'rgba(255,255,255,.55)', border: '1px solid var(--gg-bord)', borderRadius: '999px', transition: 'border-color .6s' }}>
+    <div style={{ position: 'relative', display: 'flex', width: `${w}px`, height: h, background: 'rgba(255,255,255,.55)', border: '1px solid var(--gg-bord)', borderRadius: '999px', transition: 'border-color .6s', flex: '0 0 auto' }}>
       <div style={{ position: 'absolute', top: '3px', bottom: '3px', left: '3px', width: 'calc(50% - 3px)', borderRadius: '999px', background: acc, transition: 'transform .32s cubic-bezier(.3,1.1,.4,1), background .6s', transform: isRight ? 'translateX(100%)' : 'none', boxShadow: '0 2px 8px rgba(0,0,0,.08)' }} />
-      <button onClick={onL} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', color: !isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{left}</button>
-      <button onClick={onR} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', color: isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{right}</button>
+      <button onClick={onL} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: fs, fontWeight: 700, cursor: 'pointer', color: !isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{left}</button>
+      <button onClick={onR} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: fs, fontWeight: 700, cursor: 'pointer', color: isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{right}</button>
     </div>
   );
 }

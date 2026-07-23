@@ -105,13 +105,25 @@ export default function SeasonDecorations({ season, lang }: Props) {
     window.addEventListener('pointercancel', pu);
   }, [crabReturnFn]);
 
-  const resetSnow = useCallback(() => {
-    const canvas = document.querySelector('canvas');
-    if (canvas) {
-      const event = new CustomEvent('gg-reset-snow');
-      canvas.dispatchEvent(event);
-    }
+  // The particle engine lives outside React, so tool state reaches it as events.
+  const toggleScoop = useCallback(() => {
+    setScoopOn(prev => {
+      const next = !prev;
+      window.dispatchEvent(new CustomEvent('gg-scoop-toggle', { detail: { on: next } }));
+      return next;
+    });
   }, []);
+
+  const resetSnow = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('gg-reset-snow'));
+  }, []);
+
+  // Leaving winter drops the tool state the engine was told about.
+  useEffect(() => {
+    if (season === 'winter') return;
+    setScoopOn(false);
+    window.dispatchEvent(new CustomEvent('gg-scoop-toggle', { detail: { on: false } }));
+  }, [season]);
 
   const safe = (n: number) => `calc(env(safe-area-inset-bottom, 0px) + ${n}px)`;
 
@@ -122,7 +134,7 @@ export default function SeasonDecorations({ season, lang }: Props) {
           <img src="/assets/sakura/blossom-01.svg" alt="" style={{ position: 'fixed', top: '5%', left: '-16px', width: '56px', zIndex: 2, pointerEvents: 'none', opacity: 0.9, animation: 'gg-sway 4.4s ease-in-out infinite' }} />
           <img src="/assets/sakura/blossom-02.svg" alt="" style={{ position: 'fixed', top: '13%', right: '-10px', width: '46px', zIndex: 2, pointerEvents: 'none', opacity: 0.85, animation: 'gg-sway 5.2s ease-in-out .6s infinite' }} />
           <img src="/assets/characters/spring-bunny.svg" alt="" style={{ position: 'fixed', bottom: safe(8), right: '8px', width: '64px', zIndex: 4, pointerEvents: 'none', animation: 'gg-bob 3.6s ease-in-out infinite' }} />
-          <div onPointerDown={toolDown} title={L.sweepHint} style={{ position: 'fixed', bottom: '2px', left: '10px', zIndex: 5, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
+          <div onPointerDown={toolDown} data-tool="1" title={L.sweepHint} style={{ position: 'fixed', bottom: '2px', left: '10px', zIndex: 5, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
             <img src="/assets/tools/broom.svg" id="gg-broom" alt="" draggable={false} style={{ width: '62px', display: 'block', pointerEvents: 'none', filter: 'drop-shadow(0 6px 12px rgba(140,90,100,.22))' }} />
           </div>
         </>
@@ -160,7 +172,7 @@ export default function SeasonDecorations({ season, lang }: Props) {
           <img src="/assets/autumn/maple-01.svg" alt="" style={{ position: 'fixed', top: '5%', left: '-10px', width: '52px', zIndex: 2, pointerEvents: 'none', opacity: 0.92, animation: 'gg-sway 4.6s ease-in-out infinite' }} />
           <img src="/assets/autumn/dragonfly.svg" alt="" style={{ position: 'fixed', top: '20%', right: '12%', width: '70px', zIndex: 2, pointerEvents: 'none', opacity: 0.9, animation: 'gg-fly 9s ease-in-out infinite' }} />
           <img src="/assets/characters/autumn-kitsune.svg" alt="" style={{ position: 'fixed', bottom: safe(8), right: '8px', width: '66px', zIndex: 4, pointerEvents: 'none', animation: 'gg-bob 4s ease-in-out infinite' }} />
-          <div onPointerDown={toolDown} title={L.sweepHint} style={{ position: 'fixed', bottom: '2px', left: '10px', zIndex: 5, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
+          <div onPointerDown={toolDown} data-tool="1" title={L.sweepHint} style={{ position: 'fixed', bottom: '2px', left: '10px', zIndex: 5, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
             <img src="/assets/tools/broom.svg" id="gg-broom" alt="" draggable={false} style={{ width: '62px', display: 'block', pointerEvents: 'none', filter: 'drop-shadow(0 6px 12px rgba(120,80,60,.22))' }} />
           </div>
         </>
@@ -170,10 +182,10 @@ export default function SeasonDecorations({ season, lang }: Props) {
         <>
           <img src="/assets/winter/crystal-01.svg" alt="" style={{ position: 'fixed', top: '7%', right: '-6px', width: '46px', zIndex: 2, pointerEvents: 'none', opacity: 0.7, animation: 'gg-spinslow 26s linear infinite' }} />
           <img src="/assets/characters/winter-bunny.svg" alt="" style={{ position: 'fixed', bottom: safe(6), left: '8px', width: '62px', zIndex: 4, pointerEvents: 'none', animation: 'gg-breathe 3.4s ease-in-out infinite' }} />
-          <div onPointerDown={toolDown} title={L.digHint} style={{ position: 'fixed', bottom: '4px', right: '10px', zIndex: 7, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
+          <div onPointerDown={toolDown} data-tool="1" title={L.digHint} style={{ position: 'fixed', bottom: '4px', right: '10px', zIndex: 7, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
             <img src="/assets/tools/shovel.svg" id="gg-shovel" alt="" draggable={false} style={{ width: '54px', display: 'block', pointerEvents: 'none', filter: 'drop-shadow(0 6px 12px rgba(80,110,150,.28))' }} />
           </div>
-          <div onClick={() => setScoopOn(!scoopOn)} data-ui="1" title={L.scoopHint}
+          <div onClick={toggleScoop} data-ui="1" title={L.scoopHint}
             style={{
               position: 'fixed', bottom: '6px', right: '72px', zIndex: 7,
               cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none',
