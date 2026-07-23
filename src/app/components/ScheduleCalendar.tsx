@@ -306,17 +306,19 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
             </p>
           </header>
 
-          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : '4px', marginBottom: '14px' }}>
+          {/* One row on every phone width: the pieces below total ~316px, which
+              clears the narrowest common viewport (360px minus 28px padding). */}
+          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : '3px', marginBottom: '14px' }}>
             <NBtn onClick={prevMonth} label="‹" small={!isDesktop} />
             <NBtn onClick={goToday} label={L.today} wide small={!isDesktop} />
             <NBtn onClick={nextMonth} label="›" small={!isDesktop} />
-            <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: isDesktop ? '38px' : '32px', padding: isDesktop ? '0 12px' : '0 8px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: isDesktop ? '13px' : '10px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '4px', fontSize: isDesktop ? '.78rem' : '.68rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s', whiteSpace: 'nowrap', flex: '0 0 auto' }}>
-              {chipDotColor && <span style={{ width: isDesktop ? '10px' : '8px', height: isDesktop ? '10px' : '8px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
-              {isDesktop ? chipText : (wxCur ? `${Math.round(wxCur.temp)}°` : '...')}
+            <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: isDesktop ? '38px' : '30px', padding: isDesktop ? '0 12px' : '0 7px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: isDesktop ? '13px' : '10px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '4px', fontSize: isDesktop ? '.78rem' : '.68rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s', whiteSpace: 'nowrap', flex: '0 0 auto' }}>
+              {chipDotColor && <span style={{ width: isDesktop ? '10px' : '7px', height: isDesktop ? '10px' : '7px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
+              {isDesktop ? chipText : (wxCur ? `${Math.round(wxCur.temp)}°` : '–')}
             </button>
-            <div style={{ flex: 1 }} />
-            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : 62} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
-            <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : 106} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
+            <div style={{ flex: '1 1 0', minWidth: 0 }} />
+            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : 56} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
+            <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : 94} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
           </nav>
 
           <div ref={cardRef} style={{ position: 'relative' }}>
@@ -439,9 +441,9 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 }
 
 function NBtn({ onClick, label, wide, small }: { onClick: () => void; label: string; wide?: boolean; small?: boolean }) {
-  const h = small ? '32px' : '38px';
-  const mw = wide ? (small ? '50px' : '66px') : (small ? '32px' : '44px');
-  const fs = wide ? (small ? '.74rem' : '.85rem') : (small ? '1.05rem' : '1.25rem');
+  const h = small ? '30px' : '38px';
+  const mw = wide ? (small ? '44px' : '66px') : (small ? '28px' : '44px');
+  const fs = wide ? (small ? '.7rem' : '.85rem') : (small ? '1rem' : '1.25rem');
   const br = small ? '10px' : '13px';
   return <button onClick={onClick} style={{ minWidth: mw, height: h, border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: fs, fontWeight: wide ? 700 : 600, borderRadius: br, boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s', padding: 0, flex: '0 0 auto' }}>{label}</button>;
 }
