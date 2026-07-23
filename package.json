@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
+    "migrate:new": "tsx --env-file=.env.local scripts/migrate-new-tables.ts",
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
