@@ -52,7 +52,9 @@ export async function GET(req: NextRequest) {
   }
 
   const cacheKind = kind === 'daily' ? 'daily16' : 'current';
-  const maxAgeMs = (kind === 'daily' ? 180 : 15) * 60 * 1000; // 3h for daily, 15m for current
+  // The daily payload also carries the live `current` reading the header chip
+  // shows, so it can't be held as long as the forecast alone would allow.
+  const maxAgeMs = (kind === 'daily' ? 20 : 15) * 60 * 1000;
   const url = kind === 'daily' ? DAILY_URL : CURRENT_URL;
 
   const cached = await readCache(cacheKind);

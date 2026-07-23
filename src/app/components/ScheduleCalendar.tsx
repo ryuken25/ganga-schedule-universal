@@ -53,6 +53,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   const theme = THEMES[seasonKey];
   const L = LANG[lang];
   const isDesktop = layoutPref === 'desktop' || (layoutPref === 'auto' && vw >= 920);
+  const narrow = !isDesktop && vw < 380;
 
   useEffect(() => {
     try {
@@ -86,33 +87,55 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
       .catch(() => setLoading(false));
   }, [year, month, initialYear, initialMonth, schedules.length]);
 
-  useEffect(() => {
-    if (wxFetchedRef.current) return;
-    wxFetchedRef.current = true;
-    setWxStatus('loading');
-    fetch('/api/weather?kind=daily')
+  // Flaky mobile networks were leaving the header chip stuck on its placeholder,
+  // so retry a couple of times before surfacing an error.
+  const loadWx = useCallback((attempt = 0): Promise<void> => {
+    if (attempt === 0) {
+      if (wxFetchedRef.current) return Promise.resolve();
+      wxFetchedRef.current = true;
+      setWxStatus('loading');
+    }
+    return fetch('/api/weather?kind=daily', { cache: 'no-store' })
       .then(r => r.json())
       .then(res => {
         const j = res?.data;
-        if (res?.ok && j?.daily) {
-          const D = j.daily;
-          const cur = j.current || null;
-          const map: Record<string, DailyWx> = {};
-          (D.time || []).forEach((t: string, i: number) => {
-            map[t] = {
-              code: (D.weather_code || [])[i] ?? 0,
-              tx: (D.temperature_2m_max || [])[i],
-              tn: (D.temperature_2m_min || [])[i],
-              pop: (D.precipitation_probability_max || [])[i] ?? null,
-            };
-          });
-          setWxDaily(map);
-          if (cur) setWxCur({ temp: cur.temperature_2m, code: cur.weather_code });
-          setWxStatus('ok');
-        } else { setWxStatus('err'); }
+        if (!res?.ok || !j?.daily) throw new Error('weather payload missing');
+        const D = j.daily;
+        const map: Record<string, DailyWx> = {};
+        (D.time || []).forEach((t: string, i: number) => {
+          map[t] = {
+            code: (D.weather_code || [])[i] ?? 0,
+            tx: (D.temperature_2m_max || [])[i],
+            tn: (D.temperature_2m_min || [])[i],
+            pop: (D.precipitation_probability_max || [])[i] ?? null,
+          };
+        });
+        setWxDaily(map);
+        const cur = j.current;
+        if (cur && typeof cur.temperature_2m === 'number') {
+          setWxCur({ temp: cur.temperature_2m, code: cur.weather_code ?? 0 });
+        } else {
+          // No live reading in the payload — fall back to today's forecast so
+          // the chip still shows a temperature rather than a dash.
+          const first = (D.time || [])[0];
+          const d = first ? map[first] : undefined;
+          if (d && typeof d.tx === 'number') setWxCur({ temp: d.tx, code: d.code });
+        }
+        setWxStatus('ok');
       })
-      .catch(() => { wxFetchedRef.current = false; setWxStatus('err'); });
+      .catch(() => {
+        if (attempt >= 2) {
+          wxFetchedRef.current = false; // let a tap on the chip try again
+          setWxStatus('err');
+          return;
+        }
+        return new Promise<void>(r => setTimeout(r, 1200 * (attempt + 1))).then(() =>
+          loadWx(attempt + 1),
+        );
+      });
   }, []);
+
+  useEffect(() => { void loadWx(); }, [loadWx]);
 
   const fetchWxFull = useCallback(() => {
     if (wxFullFetchedRef.current) return;
@@ -254,7 +277,8 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   else if (wxStatus === 'err') wxText = L.err;
   else { const dd = new Date(year, month, detailDay); const t0n = new Date(); t0n.setHours(0, 0, 0, 0); wxText = dd < t0n ? L.past : L.unknown; }
 
-  let chipText = '…', chipDotColor: string | null = null;
+  let chipText = wxStatus === 'err' ? '↻' : '…';
+  let chipDotColor: string | null = null;
   if (wxCur) {
     const [, ccol] = wxInfo(wxCur.code);
     chipDotColor = ccol; chipText = Math.round(wxCur.temp) + '°';
@@ -306,19 +330,19 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
             </p>
           </header>
 
-          {/* One row on every phone width: the pieces below total ~316px, which
-              clears the narrowest common viewport (360px minus 28px padding). */}
-          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : '3px', marginBottom: '14px' }}>
-            <NBtn onClick={prevMonth} label="‹" small={!isDesktop} />
-            <NBtn onClick={goToday} label={L.today} wide small={!isDesktop} />
-            <NBtn onClick={nextMonth} label="›" small={!isDesktop} />
-            <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: isDesktop ? '38px' : '30px', padding: isDesktop ? '0 12px' : '0 7px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: isDesktop ? '13px' : '10px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '4px', fontSize: isDesktop ? '.78rem' : '.68rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s', whiteSpace: 'nowrap', flex: '0 0 auto' }}>
+          {/* Single row on phones. The chip carries the full "30°・51%", so the
+              rest shrinks another notch below 380px to keep it on one line. */}
+          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : narrow ? '2px' : '3px', marginBottom: '14px' }}>
+            <NBtn onClick={prevMonth} label="‹" small={!isDesktop} narrow={narrow} />
+            <NBtn onClick={goToday} label={L.today} wide small={!isDesktop} narrow={narrow} />
+            <NBtn onClick={nextMonth} label="›" small={!isDesktop} narrow={narrow} />
+            <button onClick={() => { if (wxStatus === 'err') { void loadWx(); return; } setWxOpen(true); fetchWxFull(); }} style={{ height: isDesktop ? '38px' : '30px', padding: isDesktop ? '0 12px' : narrow ? '0 6px' : '0 7px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: isDesktop ? '13px' : '10px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '4px', fontSize: isDesktop ? '.78rem' : narrow ? '.64rem' : '.68rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s', whiteSpace: 'nowrap', flex: '0 0 auto' }}>
               {chipDotColor && <span style={{ width: isDesktop ? '10px' : '7px', height: isDesktop ? '10px' : '7px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
-              {isDesktop ? chipText : (wxCur ? `${Math.round(wxCur.temp)}°` : '–')}
+              {chipText}
             </button>
             <div style={{ flex: '1 1 0', minWidth: 0 }} />
-            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : 56} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
-            <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : 94} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
+            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : narrow ? 48 : 54} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
+            <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : narrow ? 84 : 92} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
           </nav>
 
           <div ref={cardRef} style={{ position: 'relative' }}>
@@ -440,10 +464,10 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   );
 }
 
-function NBtn({ onClick, label, wide, small }: { onClick: () => void; label: string; wide?: boolean; small?: boolean }) {
+function NBtn({ onClick, label, wide, small, narrow }: { onClick: () => void; label: string; wide?: boolean; small?: boolean; narrow?: boolean }) {
   const h = small ? '30px' : '38px';
-  const mw = wide ? (small ? '44px' : '66px') : (small ? '28px' : '44px');
-  const fs = wide ? (small ? '.7rem' : '.85rem') : (small ? '1rem' : '1.25rem');
+  const mw = wide ? (small ? (narrow ? '38px' : '44px') : '66px') : (small ? (narrow ? '25px' : '28px') : '44px');
+  const fs = wide ? (small ? (narrow ? '.66rem' : '.7rem') : '.85rem') : (small ? '1rem' : '1.25rem');
   const br = small ? '10px' : '13px';
   return <button onClick={onClick} style={{ minWidth: mw, height: h, border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: fs, fontWeight: wide ? 700 : 600, borderRadius: br, boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s', padding: 0, flex: '0 0 auto' }}>{label}</button>;
 }
