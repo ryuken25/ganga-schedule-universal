@@ -1,465 +1,507 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  addMonths,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
-  format,
-  isSameDay,
-  isSameMonth,
-  startOfMonth,
-  startOfWeek,
-  subMonths,
-} from 'date-fns';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
-import SeasonEdgeDecor from '@/components/SeasonEdgeDecor';
-import SeasonalParticles from '@/components/SeasonalParticles';
-import { getGarbage } from '@/lib/garbage';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { ScheduleDTO } from '@/lib/schedule-service';
-import { SEASONS, seasonForMonth } from '@/lib/seasons';
-import { SHIFT_META, formatTimeRange, type ShiftId } from '@/lib/shifts';
-import { cn } from '@/lib/utils';
-
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-
-type ApiResponse = {
-  ok: boolean;
-  year?: number;
-  month?: number;
-  schedules?: ScheduleDTO[];
-  error?: string;
-};
-
-type Mode = 'work' | 'garbage';
+import type { SeasonKey } from '@/lib/season/themes';
+import { THEMES, seasonForMonth } from '@/lib/season/themes';
+import { shiftColors, isPaidLeave } from '@/lib/season/shift-palette';
+import { gomiColors, gomiForDate, type GomiKind } from '@/lib/season/gomi-palette';
+import { LANG, type LangKey } from '@/lib/i18n';
+import { wxInfo, type DailyWx, type HourlySlot } from '@/lib/weather';
+import SeasonDecorations from './SeasonDecorations';
+import ParticleCanvas from './ParticleCanvas';
 
 type Props = {
-  initialYear?: number;
-  initialMonth?: number;
-  initialSchedules?: ScheduleDTO[];
+  initialYear: number;
+  initialMonth: number;
+  initialSchedules: ScheduleDTO[];
 };
 
-export default function ScheduleCalendar({
-  initialYear,
-  initialMonth,
-  initialSchedules = [],
-}: Props) {
-  const today = useMemo(() => new Date(), []);
-  const bootYear = initialYear ?? today.getFullYear();
-  const bootMonth = initialMonth ?? today.getMonth() + 1;
+type ViewMode = 'shift' | 'gomi';
 
-  const [cursor, setCursor] = useState(() => new Date(bootYear, bootMonth - 1, 1));
-  const [items, setItems] = useState<ScheduleDTO[]>(initialSchedules);
-  const [loading, setLoading] = useState(initialSchedules.length === 0);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<ScheduleDTO | null>(null);
-  const [selectedGarbage, setSelectedGarbage] = useState<{
-    date: string;
-    weekday: string;
-    text: string;
-    icon: string;
-    note: string;
-    color: string;
-    soft: string;
-  } | null>(null);
-  const [mode, setMode] = useState<Mode>('work');
+export default function ScheduleCalendar({ initialYear, initialMonth, initialSchedules }: Props) {
+  const [year, setYear] = useState(initialYear);
+  const [month, setMonth] = useState(initialMonth - 1);
+  const [schedules, setSchedules] = useState<ScheduleDTO[]>(initialSchedules);
+  const [, setLoading] = useState(false);
+  const [seasonOverride, setSeasonOverride] = useState<'auto' | SeasonKey>('auto');
+  const [mode, setMode] = useState<ViewMode>('shift');
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [lang, setLang] = useState<LangKey>('jp');
+  const [vw, setVw] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
+  const [layoutPref] = useState<'auto' | 'mobile' | 'desktop'>('auto');
+  const [density] = useState(1);
+  const [showDecor] = useState(true);
 
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth() + 1;
-  const seasonId = seasonForMonth(month);
-  const theme = SEASONS[seasonId];
+  const [wxDaily, setWxDaily] = useState<Record<string, DailyWx>>({});
+  const [wxCur, setWxCur] = useState<{ temp: number; code: number } | null>(null);
+  const [wxStatus, setWxStatus] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
+  const [wxOpen, setWxOpen] = useState(false);
+  const [wxFull, setWxFull] = useState<{ temp: number; apparentTemp: number; humidity: number; weatherCode: number; windSpeed: number; precipitation: number; sunrise: string; sunset: string; uv: number | null; hours: HourlySlot[] } | null>(null);
+  const [wxFullStatus, setWxFullStatus] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/schedules?year=${year}&month=${month}&_=${Date.now()}`, {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-store' },
-      });
-      const data = (await res.json()) as ApiResponse;
-      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      setItems(data.schedules || []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '読み込みに失敗しました');
-      if (!items.length) setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [year, month, items.length]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLParagraphElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const charRef = useRef<HTMLImageElement>(null);
+  const badgeRef = useRef<HTMLDivElement>(null);
+  const fetchedRef = useRef<Set<string>>(new Set());
+  const wxFetchedRef = useRef(false);
+  const wxFullFetchedRef = useRef(false);
+
+  const seasonKey: SeasonKey = seasonOverride === 'auto' ? seasonForMonth(month) : seasonOverride;
+  const theme = THEMES[seasonKey];
+  const L = LANG[lang];
+  const isDesktop = layoutPref === 'desktop' || (layoutPref === 'auto' && vw >= 920);
 
   useEffect(() => {
-    // Always refresh from API so DB updates (e.g. 30/31) show without redeploy cache issues.
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [year, month]);
+    try {
+      const sl = localStorage.getItem('gg-lang');
+      if (sl === 'id' || sl === 'jp') setLang(sl);
+      const ss = localStorage.getItem('gg-season');
+      if (ss) setSeasonOverride(ss as 'auto' | SeasonKey);
+      const sm = localStorage.getItem('gg-mode');
+      if (sm === 'shift' || sm === 'gomi') setMode(sm);
+    } catch {}
+  }, []);
 
-  const byDate = useMemo(() => {
-    const map = new Map<string, ScheduleDTO>();
-    for (const s of items) map.set(s.date, s);
+  const persist = useCallback((key: string, val: string) => {
+    try { localStorage.setItem(key, val); } catch {}
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => setVw(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const key = `${year}-${month}`;
+    if (fetchedRef.current.has(key)) return;
+    fetchedRef.current.add(key);
+    if (year === initialYear && month === initialMonth - 1 && schedules.length > 0) return;
+    setLoading(true);
+    fetch(`/api/schedules?year=${year}&month=${month + 1}`)
+      .then(r => r.json())
+      .then(data => { if (data.ok) setSchedules(data.schedules); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [year, month, initialYear, initialMonth, schedules.length]);
+
+  useEffect(() => {
+    if (wxFetchedRef.current) return;
+    wxFetchedRef.current = true;
+    setWxStatus('loading');
+    fetch('/api/weather?kind=daily')
+      .then(r => r.json())
+      .then(data => {
+        if (data.payload) {
+          const D = data.payload.daily || {};
+          const cur = data.payload.current || null;
+          const map: Record<string, DailyWx> = {};
+          (D.time || []).forEach((t: string, i: number) => {
+            map[t] = { code: D.weather_code[i], tx: D.temperature_2m_max[i], tn: D.temperature_2m_min[i], pop: (D.precipitation_probability_max || [])[i] ?? null };
+          });
+          setWxDaily(map);
+          if (cur) setWxCur({ temp: cur.temperature_2m, code: cur.weather_code });
+          setWxStatus('ok');
+        } else { setWxStatus('err'); }
+      })
+      .catch(() => setWxStatus('err'));
+  }, []);
+
+  const fetchWxFull = useCallback(() => {
+    if (wxFullFetchedRef.current) return;
+    wxFullFetchedRef.current = true;
+    setWxFullStatus('loading');
+    fetch('/api/weather?kind=current')
+      .then(r => r.json())
+      .then(data => {
+        if (data.payload) {
+          const j = data.payload;
+          const H = j.hourly || {};
+          const times: string[] = H.time || [];
+          const now = new Date();
+          const hours: HourlySlot[] = [];
+          let i0 = times.findIndex((tt: string) => new Date(tt) >= now);
+          if (i0 < 0) i0 = 0;
+          for (let i = i0; i < times.length && hours.length < 8; i += 2) {
+            const [, col] = wxInfo((H.weather_code || [])[i]);
+            hours.push({ hh: times[i].slice(11, 13), temp: Math.round((H.temperature_2m || [])[i]) + '°', pop: ((H.precipitation_probability || [])[i] ?? 0) + '%', col });
+          }
+          const D = j.daily || {};
+          setWxFull({
+            temp: j.current.temperature_2m, apparentTemp: j.current.apparent_temperature,
+            humidity: j.current.relative_humidity_2m, weatherCode: j.current.weather_code,
+            windSpeed: j.current.wind_speed_10m, precipitation: j.current.precipitation ?? 0,
+            sunrise: ((D.sunrise && D.sunrise[0]) || '').slice(11, 16),
+            sunset: ((D.sunset && D.sunset[0]) || '').slice(11, 16),
+            uv: (D.uv_index_max || [])[0] ?? null, hours,
+          });
+          setWxFullStatus('ok');
+        } else { setWxFullStatus('err'); }
+      })
+      .catch(() => { wxFullFetchedRef.current = false; setWxFullStatus('err'); });
+  }, []);
+
+  const retrigger = useCallback((el: HTMLElement | null, anim: string) => {
+    if (!el) return;
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = anim;
+  }, []);
+
+  const navFx = useCallback((dir: number) => {
+    setTimeout(() => {
+      const a = dir < 0 ? 'gg-gridL .65s cubic-bezier(.25,.6,.3,1) both' : dir > 0 ? 'gg-gridR .65s cubic-bezier(.25,.6,.3,1) both' : 'gg-fadeslide .5s ease both';
+      retrigger(gridRef.current, a);
+      retrigger(labelRef.current, 'gg-fadeslide .55s ease both');
+    }, 0);
+  }, [retrigger]);
+
+  const popFx = useCallback(() => {
+    setTimeout(() => {
+      retrigger(charRef.current, 'gg-charin .5s cubic-bezier(.34,1.45,.5,1) both');
+      retrigger(badgeRef.current, 'gg-badgein .5s cubic-bezier(.34,1.5,.5,1) .1s both');
+    }, 30);
+  }, [retrigger]);
+
+  const prevMonth = useCallback(() => {
+    setMonth(m => { if (m === 0) { setYear(y => y - 1); return 11; } return m - 1; });
+    setSelectedDay(null);
+    fetchedRef.current.clear();
+    navFx(-1);
+  }, [navFx]);
+
+  const nextMonth = useCallback(() => {
+    setMonth(m => { if (m === 11) { setYear(y => y + 1); return 0; } return m + 1; });
+    setSelectedDay(null);
+    fetchedRef.current.clear();
+    navFx(1);
+  }, [navFx]);
+
+  const goToday = useCallback(() => {
+    const n = new Date();
+    setYear(n.getFullYear());
+    setMonth(n.getMonth());
+    setSelectedDay(null);
+    fetchedRef.current.clear();
+    navFx(0);
+  }, [navFx]);
+
+  const openDay = useCallback((d: number) => {
+    setSelectedDay(d);
+    popFx();
+  }, [popFx]);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    let x0 = 0, y0 = 0, t0 = 0;
+    const onStart = (e: TouchEvent) => { const t = e.changedTouches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); };
+    const onEnd = (e: TouchEvent) => { const t = e.changedTouches[0]; const dx = t.clientX - x0, dy = t.clientY - y0; if (Date.now() - t0 < 600 && Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0) nextMonth(); else prevMonth(); } };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchend', onEnd, { passive: true });
+    return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchend', onEnd); };
+  }, [nextMonth, prevMonth]);
+
+  const scheduleMap = useMemo(() => {
+    const map: Record<number, ScheduleDTO> = {};
+    for (const s of schedules) map[parseInt(s.date.slice(8, 10), 10)] = s;
     return map;
-  }, [items]);
+  }, [schedules]);
 
-  const days = useMemo(() => {
-    const start = startOfWeek(startOfMonth(cursor), { weekStartsOn: 0 });
-    const end = endOfWeek(endOfMonth(cursor), { weekStartsOn: 0 });
-    return eachDayOfInterval({ start, end });
-  }, [cursor]);
+  const startDow = new Date(year, month, 1).getDay();
+  const dim = new Date(year, month + 1, 0).getDate();
+  const now = new Date();
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
+  const todayDate = now.getDate();
+  const cellH = isDesktop ? '72px' : '56px';
+  const detailDay = selectedDay ?? (isCurrentMonth ? todayDate : 1);
+  const detailDate = new Date(year, month, detailDay);
+  const detailSchedule = scheduleMap[detailDay];
 
-  function goMonth(next: Date) {
-    setCursor(next);
-    setSelected(null);
-    setSelectedGarbage(null);
+  const pad2 = (x: number) => String(x).padStart(2, '0');
+  const detailWxKey = `${year}-${pad2(month + 1)}-${pad2(detailDay)}`;
+  const detailWx = wxDaily[detailWxKey];
+  const todayWxKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const todayWx = wxDaily[todayWxKey];
+
+  const rootVars: React.CSSProperties = {
+    '--gg-bg1': theme.bg1, '--gg-bg2': theme.bg2, '--gg-card': theme.card,
+    '--gg-soft': theme.soft, '--gg-text': theme.text, '--gg-tsoft': theme.tsoft,
+    '--gg-acc': theme.acc, '--gg-acc2': theme.acc2, '--gg-bord': theme.bord, '--gg-sh': theme.sh,
+    minHeight: '100dvh', position: 'relative',
+  } as React.CSSProperties;
+
+  const detailGomi = gomiForDate(detailDate);
+  const detailGomiColors = detailGomi ? gomiColors(seasonKey, detailGomi.kind) : null;
+
+  let wxText = '', wxDotColor: string | null = null, wxTemp = '', wxPop = '';
+  if (detailWx) {
+    const [wk, col] = wxInfo(detailWx.code);
+    wxText = L.wxLabels[wk] || wk; wxDotColor = col;
+    wxTemp = Math.round(detailWx.tx) + '° / ' + Math.round(detailWx.tn) + '°';
+    if (detailWx.pop != null) wxPop = L.rain + ' ' + detailWx.pop + '%';
+  } else if (wxStatus === 'loading') wxText = L.loading;
+  else if (wxStatus === 'err') wxText = L.err;
+  else { const dd = new Date(year, month, detailDay); const t0n = new Date(); t0n.setHours(0, 0, 0, 0); wxText = dd < t0n ? L.past : L.unknown; }
+
+  let chipText = '…', chipDotColor: string | null = null;
+  if (wxCur) {
+    const [, ccol] = wxInfo(wxCur.code);
+    chipDotColor = ccol; chipText = Math.round(wxCur.temp) + '°';
+    if (todayWx?.pop != null) chipText += '・' + (lang === 'id' ? '' : L.rain + ' ') + todayWx.pop + '%';
   }
 
+  const seasonKeys: Array<'auto' | SeasonKey> = ['auto', 'spring', 'tsuyu', 'summer', 'autumn', 'winter'];
+
+  let wxPopTemp = '…', wxPopCond = L.loading, wxPopDotColor: string | null = null;
+  let wxRows: Array<{ k: string; v: string }> = [], wxHours: HourlySlot[] = [];
+  if (wxFull) {
+    const [wk2, col2] = wxInfo(wxFull.weatherCode);
+    wxPopTemp = Math.round(wxFull.temp) + '°'; wxPopCond = L.wxLabels[wk2] || wk2; wxPopDotColor = col2;
+    wxRows = [
+      { k: L.feels, v: Math.round(wxFull.apparentTemp) + '°' }, { k: L.hum, v: wxFull.humidity + '%' },
+      { k: L.wind, v: Math.round(wxFull.windSpeed) + ' km/h' }, { k: L.precip, v: (wxFull.precipitation ?? 0) + ' mm' },
+      { k: L.uv, v: wxFull.uv != null ? String(Math.round(wxFull.uv)) : '–' },
+      { k: L.sun, v: wxFull.sunrise + ' / ' + wxFull.sunset },
+    ];
+    wxHours = wxFull.hours;
+  } else if (wxFullStatus === 'err') wxPopCond = L.err;
+
+  const detailSc = detailSchedule ? shiftColors(seasonKey, detailSchedule.shiftId) : null;
+  const detailShiftLabel = detailSchedule ? (L.shift[detailSchedule.shiftId]?.[1] ?? detailSchedule.shiftJp) : '';
+  const detailTimeStr = detailSchedule
+    ? (detailSchedule.shiftId === 'off' || detailSchedule.shiftId === 'paid_leave' ? L.offMsg
+        : detailSchedule.timeStart && detailSchedule.timeEnd ? L.fmtShift(detailSchedule.timeStart.slice(0, 5) + ' – ' + detailSchedule.timeEnd.slice(0, 5)) : '')
+    : '';
+
+  const legendItems = [
+    { id: 'day', label: L.shift.day[1], time: '09:00 – 17:30' },
+    { id: 'night_in', label: L.shift.night_in[1], time: '16:30 – 00:00' },
+    { id: 'night_out', label: L.shift.night_out[1], time: '00:00 – 09:30' },
+    { id: 'off', label: L.shift.off[1], time: L.legendOff },
+    { id: 'paid_leave', label: L.shift.paid_leave[1], time: L.legendOff },
+  ];
+
   return (
-    <div
-      className="relative min-h-screen overflow-x-hidden transition-[background,color] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
-      style={{
-        background: theme.bg,
-        color: theme.text,
-        fontFamily: '"Zen Maru Gothic", "Noto Sans JP", system-ui, sans-serif',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-      }}
-    >
-      <SeasonalParticles key={seasonId} season={seasonId} />
-      <SeasonEdgeDecor theme={theme} />
+    <div style={rootVars}>
+      <div style={{ position: 'fixed', inset: 0, zIndex: 0, background: 'linear-gradient(180deg, var(--gg-bg1) 0%, var(--gg-bg2) 100%)', transition: '--gg-bg1 1.1s ease, --gg-bg2 1.1s ease' }} />
+      <ParticleCanvas season={seasonKey} density={density} />
+      {showDecor && <SeasonDecorations season={seasonKey} lang={lang} />}
 
-      <div className="relative z-[2] mx-auto min-h-screen max-w-[520px] px-3.5 pb-10 pt-4 sm:px-4">
-        <header className="mb-4">
-          <h1 className="text-[1.35rem] font-bold leading-tight tracking-wide" style={{ color: theme.text }}>
-            ガンガのスケジュール
-          </h1>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.p
-              key={`${year}-${month}`}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.28 }}
-              className="mt-1 text-sm"
-              style={{ color: theme.textSoft }}
-            >
-              {year}年 {month}月
-            </motion.p>
-          </AnimatePresence>
-        </header>
-
-        <nav className="mb-4 flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => goMonth(subMonths(cursor, 1))}
-            className="rounded-2xl border px-3 py-2 shadow-sm transition active:scale-95"
-            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow, color: theme.text }}
-            aria-label="前の月"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode((m) => (m === 'work' ? 'garbage' : 'work'));
-              setSelected(null);
-              setSelectedGarbage(null);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-semibold shadow-sm transition active:scale-95"
-            style={{
-              background: mode === 'garbage' ? theme.accentSoft : theme.card,
-              borderColor: theme.border,
-              boxShadow: theme.shadow,
-              color: theme.text,
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            ゴミ予定
-          </button>
-          <button
-            type="button"
-            onClick={() => goMonth(new Date(today.getFullYear(), today.getMonth(), 1))}
-            className="rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition active:scale-95"
-            style={{ background: theme.accent, boxShadow: theme.shadow }}
-          >
-            今日
-          </button>
-          <button
-            type="button"
-            onClick={() => goMonth(addMonths(cursor, 1))}
-            className="rounded-2xl border px-3 py-2 shadow-sm transition active:scale-95"
-            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow, color: theme.text }}
-            aria-label="次の月"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </nav>
-
-        {/* Month animation only — garbage toggle keeps same grid shell */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={`${year}-${month}`}
-            initial={{ opacity: 0, y: 14, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.99 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden rounded-[18px] border shadow-sm"
-            style={{ background: theme.card, borderColor: theme.border, boxShadow: theme.shadow }}
-          >
-            <div
-              className="grid grid-cols-7 border-b text-center text-xs font-medium sm:text-sm"
-              style={{ borderColor: theme.border, color: theme.textSoft, background: theme.bgSoft }}
-            >
-              {WEEKDAYS.map((d) => (
-                <div key={d} className="px-1 py-2.5">
-                  {d}
-                </div>
+      <div style={{ position: 'relative', zIndex: 3, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start', gap: '20px', maxWidth: '948px', margin: '0 auto', padding: 'calc(env(safe-area-inset-top,0px) + 16px) 14px calc(env(safe-area-inset-bottom,0px) + 84px)' }}>
+        <div style={{ flex: '1 1 340px', maxWidth: '552px', minWidth: 0 }}>
+          <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: 'clamp(1.12rem,4.4vw,1.36rem)', fontWeight: 900, letterSpacing: '.02em', color: 'var(--gg-text)', lineHeight: 1.3, transition: 'color .6s ease' }}>{L.title}</h1>
+              <p ref={labelRef} style={{ margin: '3px 0 0', fontSize: '.86rem', fontWeight: 600, color: 'var(--gg-tsoft)', transition: 'color .6s ease' }}>
+                {L.fmtMonth(year, month)} · <span style={{ color: 'var(--gg-acc)', transition: 'color .6s ease' }}>{L.seasonTag[seasonKey]}</span>
+              </p>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', background: 'rgba(255,255,255,.82)', padding: '4px', borderRadius: '16px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', transition: 'border-color .6s, box-shadow .6s' }}>
+              {seasonKeys.map(k => (
+                <button key={k} onClick={() => { setSeasonOverride(k); persist('gg-season', k); }} title={L.seasonBtn[k]}
+                  style={{ border: 'none', minWidth: '28px', height: '28px', padding: lang === 'id' ? '0 6px' : '0 9px', borderRadius: '999px', fontSize: lang === 'id' ? '.64rem' : '.74rem', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer', transition: 'background .25s, color .25s', background: seasonOverride === k ? 'var(--gg-acc)' : 'transparent', color: seasonOverride === k ? '#fff' : 'var(--gg-tsoft)' }}>
+                  {L.seasonBtn[k]}
+                </button>
               ))}
             </div>
+          </header>
 
-            {loading ? (
-              <div className="grid grid-cols-7">
-                {Array.from({ length: 35 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="min-h-[78px] animate-pulse border p-1.5 sm:min-h-[90px]"
-                    style={{ borderColor: theme.border, background: theme.bgSoft }}
-                  />
+          <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', gap: '7px' }}>
+              <NBtn onClick={prevMonth} label="‹" />
+              <NBtn onClick={goToday} label={L.today} wide />
+              <NBtn onClick={nextMonth} label="›" />
+              <button onClick={() => { setWxOpen(true); fetchWxFull(); }} style={{ height: '38px', padding: '0 12px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', borderRadius: '13px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-text)', transition: 'border-color .6s, box-shadow .6s' }}>
+                {chipDotColor && <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: chipDotColor, flex: '0 0 auto', transition: 'background .5s' }} />}
+                {chipText}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '7px', alignItems: 'center' }}>
+              <Tog left="JP" right="ID" isRight={lang === 'id'} w={84} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" />
+              <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={150} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" />
+            </div>
+          </nav>
+
+          <div ref={cardRef} style={{ position: 'relative' }}>
+            <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px) saturate(1.06)', WebkitBackdropFilter: 'blur(9px) saturate(1.06)', borderRadius: '20px', boxShadow: 'var(--gg-sh)', border: '1px solid var(--gg-bord)', overflow: 'hidden', transition: 'box-shadow .6s, border-color .6s, background .6s' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', background: 'rgba(255,255,255,.42)', padding: '9px 0', fontSize: '.75rem', fontWeight: 700, color: 'var(--gg-tsoft)', textAlign: 'center', borderBottom: '1px solid var(--gg-bord)', transition: 'border-color .6s' }}>
+                {L.wd.map((w, i) => <span key={i} style={{ color: i === 0 ? '#F27BA4' : i === 6 ? '#5BA3E8' : 'inherit' }}>{w}</span>)}
+              </div>
+              <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '1px', background: 'var(--gg-bord)', padding: '1px', transition: 'background .6s' }}>
+                {Array.from({ length: startDow }, (_, i) => (
+                  <div key={`b${i}`} style={{ minHeight: cellH, background: 'rgba(255,255,255,.4)', animation: 'gg-cellin .4s ease both', animationDelay: `${i * 9}ms` }}><div style={{ opacity: 0 }}>&nbsp;</div></div>
+                ))}
+                {Array.from({ length: dim }, (_, i) => {
+                  const d = i + 1, date = new Date(year, month, d), dow = date.getDay();
+                  const isToday = isCurrentMonth && d === todayDate, isSel = selectedDay === d;
+                  const sched = scheduleMap[d];
+                  const idx = startDow + i;
+                  let badge = '', badgeBg = '', badgeCol = '', ulCol = '', timeS = '', showUl = false, isPL = false;
+                  if (mode === 'shift' && sched) {
+                    const [bg, tc, ul] = shiftColors(seasonKey, sched.shiftId);
+                    badge = L.shift[sched.shiftId]?.[0] ?? ''; badgeBg = bg; badgeCol = tc; ulCol = ul;
+                    showUl = sched.shiftId !== 'off' && sched.shiftId !== 'paid_leave';
+                    isPL = isPaidLeave(sched.shiftId);
+                    if (sched.timeStart && sched.timeEnd) timeS = sched.timeStart.slice(0, 5) + '–' + sched.timeEnd.slice(0, 5);
+                  } else if (mode === 'gomi') {
+                    const g = gomiForDate(date);
+                    if (g) { const [bg, tc, ul] = gomiColors(seasonKey, g.kind); badge = L.gomi[g.kind]?.[0] ?? ''; badgeBg = bg; badgeCol = tc; ulCol = ul; showUl = true; }
+                  }
+                  return (
+                    <div key={d} onClick={() => openDay(d)} style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', padding: isDesktop ? '8px 2px 6px' : '6px 2px 5px', minHeight: cellH, cursor: 'pointer', background: isSel || isToday ? 'var(--gg-soft)' : 'rgba(255,255,255,.9)', transition: 'background .3s', animation: 'gg-cellin .4s ease both', animationDelay: `${idx * 9}ms`, outline: isToday ? '2px solid var(--gg-acc)' : 'none', outlineOffset: isToday ? '-2px' : undefined }}>
+                      <div style={{ fontSize: isDesktop ? '.9rem' : '.82rem', fontWeight: 700, lineHeight: 1, color: dow === 0 ? '#F27BA4' : dow === 6 ? '#5BA3E8' : 'var(--gg-text)' }}>{d}</div>
+                      {badge && <div style={{ fontSize: isDesktop ? '.68rem' : '.62rem', fontWeight: 800, padding: '1px 7px', borderRadius: '7px', lineHeight: 1.35, background: badgeBg, color: badgeCol, transition: 'background .5s, color .5s', marginTop: mode === 'gomi' ? '2px' : undefined, boxShadow: isPL ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }}>{badge}</div>}
+                      {timeS && <div style={{ fontSize: isDesktop ? '.58rem' : '.5rem', fontWeight: 700, color: 'var(--gg-tsoft)', letterSpacing: '-.03em' }}>{timeS}</div>}
+                      {showUl && <div style={{ marginTop: 'auto', width: '62%', height: '3px', borderRadius: '2px', background: ulCol, opacity: mode === 'gomi' ? 0.85 : 1, transition: 'background .5s' }} />}
+                    </div>
+                  );
+                })}
+                {Array.from({ length: (7 - (startDow + dim) % 7) % 7 }, (_, i) => (
+                  <div key={`t${i}`} style={{ minHeight: cellH, background: 'rgba(255,255,255,.4)' }}><div style={{ opacity: 0 }}>&nbsp;</div></div>
                 ))}
               </div>
-            ) : error ? (
-              <div className="p-8 text-center text-sm" style={{ color: '#e11d48' }}>
-                {error}
-                <div className="mt-3">
-                  <button
-                    type="button"
-                    onClick={load}
-                    className="rounded-xl px-4 py-2"
-                    style={{ background: theme.bgSoft, color: theme.text }}
-                  >
-                    もう一度
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-7">
-                {days.map((day) => {
-                  const key = format(day, 'yyyy-MM-dd');
-                  const schedule = byDate.get(key);
-                  const inMonth = isSameMonth(day, cursor);
-                  const isToday = isSameDay(day, today);
-                  const garbage = getGarbage(day.getFullYear(), day.getMonth() + 1, day.getDate());
-                  const shiftId = (schedule?.shiftId || '') as ShiftId;
-                  const meta = SHIFT_META[shiftId];
-                  const clickable =
-                    mode === 'garbage' ? !!garbage && inMonth : !!schedule && inMonth;
+            </div>
+          </div>
+          <footer style={{ textAlign: 'center', marginTop: '18px', fontSize: '.74rem', color: 'var(--gg-tsoft)', opacity: 0.9, transition: 'color .6s' }}>{L.footer}</footer>
+        </div>
 
+        {isDesktop && (
+          <aside style={{ flex: '0 0 288px', marginTop: '74px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <DCard theme={theme} seasonKey={seasonKey} L={L} month={month} day={detailDay} schedule={detailSchedule} sc={detailSc} shiftLabel={detailShiftLabel} timeStr={detailTimeStr} gomi={detailGomi} gc={detailGomiColors} wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} charRef={charRef} badgeRef={badgeRef} />
+            <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px)', WebkitBackdropFilter: 'blur(9px)', borderRadius: '20px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', padding: '16px 18px', transition: 'border-color .6s, box-shadow .6s, background .6s' }}>
+              <div style={{ fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-tsoft)', marginBottom: '10px', letterSpacing: '.06em' }}>{L.legendTitle}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {legendItems.map(item => {
+                  const [, , ul] = shiftColors(seasonKey, item.id);
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      disabled={!clickable}
-                      onClick={() => {
-                        if (mode === 'garbage' && garbage) {
-                          setSelected(null);
-                          setSelectedGarbage({
-                            date: key,
-                            weekday: WEEKDAYS[day.getDay()],
-                            ...garbage,
-                          });
-                          return;
-                        }
-                        if (schedule) {
-                          setSelectedGarbage(null);
-                          setSelected(schedule);
-                        }
-                      }}
-                      className={cn(
-                        'min-h-[78px] border p-1.5 text-left transition sm:min-h-[90px] sm:p-2',
-                        inMonth ? 'opacity-100' : 'opacity-30',
-                        clickable ? 'cursor-pointer hover:brightness-[0.99]' : 'cursor-default',
-                      )}
-                      style={{
-                        borderColor: theme.border,
-                        background: isToday ? theme.bgSoft : 'transparent',
-                        boxShadow: isToday ? `inset 0 0 0 1.5px ${theme.accent}` : undefined,
-                      }}
-                    >
-                      <div className="mb-1 flex items-center justify-between">
-                        <span
-                          className={cn(
-                            'inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold',
-                            isToday && 'text-white',
-                          )}
-                          style={isToday ? { background: theme.accent } : { color: theme.text }}
-                        >
-                          {format(day, 'd')}
-                        </span>
-                      </div>
-
-                      {/* Fixed-height badge slot keeps grid stable across modes */}
-                      <div className="min-h-[34px]">
-                        {mode === 'garbage' ? (
-                          garbage && inMonth ? (
-                            <div
-                              className="rounded-xl px-1.5 py-1 text-[10px] leading-tight sm:text-xs"
-                              style={{ background: garbage.soft }}
-                            >
-                              <div className="font-semibold" style={{ color: garbage.color }}>
-                                {garbage.icon} {garbage.text}
-                              </div>
-                            </div>
-                          ) : null
-                        ) : schedule && meta && inMonth ? (
-                          <div
-                            className="rounded-xl px-1.5 py-1 text-[11px] leading-tight sm:text-xs"
-                            style={{ background: meta.soft }}
-                          >
-                            <div className="font-semibold" style={{ color: meta.color }}>
-                              {meta.labelJp}
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    </button>
+                    <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                      <span style={{ width: '11px', height: '11px', borderRadius: '4px', background: ul, flex: '0 0 auto', transition: 'background .5s', boxShadow: item.id === 'paid_leave' ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }} />
+                      <span style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--gg-text)' }}>{item.label}</span>
+                      <span style={{ marginLeft: 'auto', fontSize: '.72rem', fontWeight: 600, color: 'var(--gg-tsoft)' }}>{item.time}</span>
+                    </div>
                   );
                 })}
               </div>
-            )}
-          </motion.div>
-        </AnimatePresence>
+            </div>
+          </aside>
+        )}
       </div>
 
-      <AnimatePresence>
-        {(selected || selectedGarbage) && (
-          <motion.div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 p-4 backdrop-blur-[2px] sm:items-center"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => {
-              setSelected(null);
-              setSelectedGarbage(null);
-            }}
-          >
-            <motion.div
-              initial={{ y: 36, opacity: 0, scale: 0.98 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 16, opacity: 0, scale: 0.98 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-              className="relative w-full max-w-md overflow-hidden rounded-[18px] border p-5 shadow-2xl"
-              style={{
-                background: theme.card,
-                color: theme.text,
-                borderColor: theme.border,
-                boxShadow: theme.shadow,
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Seasonal character overlay */}
-              <div className="pointer-events-none absolute -right-2 -top-1 h-24 w-24 opacity-90 sm:h-28 sm:w-28">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={theme.character}
-                  alt={theme.characterName}
-                  className="h-full w-full object-contain drop-shadow-sm"
-                  draggable={false}
-                />
-              </div>
+      {selectedDay !== null && !isDesktop && (
+        <div data-screen-label="Day Detail Sheet" onClick={e => { if (e.target === e.currentTarget) setSelectedDay(null); }}
+          style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '0 12px calc(env(safe-area-inset-bottom,0px) + 16px)', background: 'rgba(60,45,72,.32)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', animation: 'gg-fadeslide .22s ease' }}>
+          <div style={{ position: 'relative', width: '100%', maxWidth: '420px', background: '#fff', borderRadius: '26px', padding: '22px 22px 24px', boxShadow: '0 20px 60px rgba(60,40,70,.3)', animation: 'gg-cellin .34s cubic-bezier(.34,1.25,.5,1) both' }}>
+            <button onClick={() => setSelectedDay(null)} aria-label="Close" style={{ position: 'absolute', top: '12px', right: '14px', width: '34px', height: '34px', border: 'none', background: 'var(--gg-soft)', borderRadius: '50%', fontSize: '1.2rem', color: 'var(--gg-tsoft)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'inherit' }}>×</button>
+            <img ref={charRef} src={theme.char} alt="" style={{ width: '78px', height: '78px', margin: '-58px auto 0', display: 'block', filter: 'drop-shadow(0 8px 16px rgba(60,40,70,.18))' }} />
+            <h3 style={{ fontSize: '1.06rem', textAlign: 'center', margin: '8px 0 14px', color: 'var(--gg-text)', fontWeight: 700 }}>{L.fmtDate(month, detailDay, L.wd[detailDate.getDay()])}</h3>
+            {detailSc && <div style={{ display: 'flex', justifyContent: 'center' }}><div ref={badgeRef} style={{ fontSize: '1rem', fontWeight: 800, padding: '6px 20px', borderRadius: '999px', background: detailSc[0], color: detailSc[1], transition: 'background .5s, color .5s', boxShadow: detailSchedule && isPaidLeave(detailSchedule.shiftId) ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }}>{detailShiftLabel}</div></div>}
+            {detailTimeStr && <p style={{ textAlign: 'center', fontSize: '.92rem', fontWeight: 600, color: 'var(--gg-text)', margin: '12px 0 0', minHeight: '1em' }}>{detailTimeStr}</p>}
+            <GRow gomi={detailGomi} gc={detailGomiColors} L={L} />
+            <WRow wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} wxPlace={L.wxPlace} />
+            <p style={{ textAlign: 'center', fontSize: '.84rem', color: 'var(--gg-tsoft)', marginTop: '14px', lineHeight: 1.6 }}>{L.msg[seasonKey]}</p>
+          </div>
+        </div>
+      )}
 
-              {selectedGarbage ? (
-                <>
-                  <div className="mb-4 flex items-start justify-between gap-3 pr-20">
-                    <div>
-                      <div className="text-xs" style={{ color: theme.textSoft }}>
-                        {selectedGarbage.weekday} · {theme.emoji}
-                      </div>
-                      <h2 className="text-xl font-semibold">{selectedGarbage.date}</h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedGarbage(null)}
-                      className="rounded-xl border p-2"
-                      style={{ borderColor: theme.border, background: theme.bgSoft }}
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="rounded-2xl px-4 py-3" style={{ background: selectedGarbage.soft }}>
-                    <div className="text-xs" style={{ color: theme.textSoft }}>
-                      ゴミの日
-                    </div>
-                    <div className="text-lg font-semibold" style={{ color: selectedGarbage.color }}>
-                      {selectedGarbage.icon} {selectedGarbage.text}
-                    </div>
-                    <div style={{ color: theme.textSoft }}>{selectedGarbage.note}</div>
-                  </div>
-                </>
-              ) : selected ? (
-                <>
-                  <div className="mb-4 flex items-start justify-between gap-3 pr-20">
-                    <div>
-                      <div className="text-xs" style={{ color: theme.textSoft }}>
-                        {selected.weekdayJp || ''} · {theme.characterName}
-                      </div>
-                      <h2 className="text-xl font-semibold">{selected.date}</h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(null)}
-                      className="rounded-xl border p-2"
-                      style={{ borderColor: theme.border, background: theme.bgSoft }}
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  {(() => {
-                    const meta = SHIFT_META[selected.shiftId as ShiftId];
-                    return (
-                      <div className="space-y-3 text-sm">
-                        <div
-                          className="rounded-2xl px-4 py-3"
-                          style={{ background: meta?.soft || theme.bgSoft }}
-                        >
-                          <div className="text-xs" style={{ color: theme.textSoft }}>
-                            シフト
-                          </div>
-                          <div className="text-lg font-semibold" style={{ color: meta?.color }}>
-                            {selected.shiftJp}
-                          </div>
-                          <div style={{ color: theme.textSoft }}>{meta?.labelId}</div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
-                            <div className="text-xs" style={{ color: theme.textSoft }}>
-                              時間
-                            </div>
-                            <div className="font-medium">
-                              {formatTimeRange(selected.timeStart, selected.timeEnd)}
-                            </div>
-                          </div>
-                          <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
-                            <div className="text-xs" style={{ color: theme.textSoft }}>
-                              部署
-                            </div>
-                            <div className="font-medium">{selected.department || '—'}</div>
-                          </div>
-                        </div>
-                        <div className="rounded-2xl px-4 py-3" style={{ background: theme.bgSoft }}>
-                          <div className="text-xs" style={{ color: theme.textSoft }}>
-                            メモ
-                          </div>
-                          <div className="font-medium">{selected.note || '—'}</div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </>
-              ) : null}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {wxOpen && (
+        <div onClick={e => { if (e.target === e.currentTarget) setWxOpen(false); }}
+          style={{ position: 'fixed', inset: 0, zIndex: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px 14px', background: 'rgba(60,45,72,.32)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', animation: 'gg-fadeslide .22s ease' }}>
+          <div style={{ position: 'relative', width: '100%', maxWidth: '400px', maxHeight: '86dvh', overflowY: 'auto', background: '#fff', borderRadius: '26px', padding: '22px 22px 20px', boxShadow: '0 20px 60px rgba(60,40,70,.3)', animation: 'gg-cellin .34s cubic-bezier(.34,1.25,.5,1) both' }}>
+            <button onClick={() => setWxOpen(false)} aria-label="close" style={{ position: 'absolute', top: '12px', right: '14px', width: '34px', height: '34px', border: 'none', background: 'var(--gg-soft)', borderRadius: '50%', fontSize: '1.2rem', color: 'var(--gg-tsoft)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'inherit' }}>×</button>
+            <div style={{ fontSize: '.72rem', fontWeight: 800, color: 'var(--gg-tsoft)', letterSpacing: '.06em', textAlign: 'center' }}>{L.wxTitle}</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginTop: '12px' }}>
+              {wxPopDotColor && <span style={{ width: '14px', height: '14px', borderRadius: '50%', background: wxPopDotColor, flex: '0 0 auto' }} />}
+              <span style={{ fontSize: '2.3rem', fontWeight: 900, color: 'var(--gg-text)', lineHeight: 1 }}>{wxPopTemp}</span>
+              <span style={{ fontSize: '.95rem', fontWeight: 700, color: 'var(--gg-text)' }}>{wxPopCond}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '18px' }}>
+              {wxRows.map((r, i) => (
+                <div key={i} style={{ background: 'var(--gg-soft)', borderRadius: '12px', padding: '9px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', transition: 'background .6s' }}>
+                  <span style={{ fontSize: '.7rem', fontWeight: 800, color: 'var(--gg-tsoft)' }}>{r.k}</span>
+                  <span style={{ fontSize: '.8rem', fontWeight: 800, color: 'var(--gg-text)', textAlign: 'right' }}>{r.v}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ fontSize: '.72rem', fontWeight: 800, color: 'var(--gg-tsoft)', letterSpacing: '.06em', marginTop: '16px' }}>{L.hourly}</div>
+            <div style={{ display: 'flex', gap: '6px', marginTop: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+              {wxHours.map((h, i) => (
+                <div key={i} style={{ flex: '0 0 auto', minWidth: '52px', background: 'var(--gg-soft)', borderRadius: '12px', padding: '8px 6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', transition: 'background .6s' }}>
+                  <span style={{ fontSize: '.64rem', fontWeight: 700, color: 'var(--gg-tsoft)' }}>{L.fmtHour(h.hh)}</span>
+                  <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: h.col }} />
+                  <span style={{ fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-text)' }}>{h.temp}</span>
+                  <span style={{ fontSize: '.62rem', fontWeight: 700, color: '#5B96D8' }}>{h.pop}</span>
+                </div>
+              ))}
+            </div>
+            <p style={{ textAlign: 'center', fontSize: '.66rem', color: 'var(--gg-tsoft)', margin: '14px 0 0', opacity: 0.8 }}>Open-Meteo · Ikeda 34.82N 135.43E</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NBtn({ onClick, label, wide }: { onClick: () => void; label: string; wide?: boolean }) {
+  return <button onClick={onClick} style={{ minWidth: wide ? '66px' : '44px', height: '38px', border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: wide ? '.85rem' : '1.25rem', fontWeight: wide ? 700 : 600, borderRadius: '13px', boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s' }}>{label}</button>;
+}
+
+function Tog({ left, right, isRight, w, onL, onR, acc }: { left: string; right: string; isRight: boolean; w: number; onL: () => void; onR: () => void; acc: string }) {
+  return (
+    <div style={{ position: 'relative', display: 'flex', width: `${w}px`, height: '36px', background: 'rgba(255,255,255,.55)', border: '1px solid var(--gg-bord)', borderRadius: '999px', transition: 'border-color .6s' }}>
+      <div style={{ position: 'absolute', top: '3px', bottom: '3px', left: '3px', width: 'calc(50% - 3px)', borderRadius: '999px', background: acc, transition: 'transform .32s cubic-bezier(.3,1.1,.4,1), background .6s', transform: isRight ? 'translateX(100%)' : 'none', boxShadow: '0 2px 8px rgba(0,0,0,.08)' }} />
+      <button onClick={onL} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', color: !isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{left}</button>
+      <button onClick={onR} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: '.8rem', fontWeight: 700, cursor: 'pointer', color: isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{right}</button>
+    </div>
+  );
+}
+
+function DCard({ theme, seasonKey, L, month, day, schedule, sc, shiftLabel, timeStr, gomi, gc, wxText, wxDotColor, wxTemp, wxPop, charRef, badgeRef }: {
+  theme: typeof THEMES[SeasonKey]; seasonKey: SeasonKey; L: typeof LANG[LangKey]; month: number; day: number; schedule: ScheduleDTO | undefined;
+  sc: [string, string, string] | null; shiftLabel: string; timeStr: string; gomi: { kind: GomiKind } | null; gc: [string, string, string] | null;
+  wxText: string; wxDotColor: string | null; wxTemp: string; wxPop: string;
+  charRef: React.Ref<HTMLImageElement>; badgeRef: React.Ref<HTMLDivElement>;
+}) {
+  const date = new Date(2026, month, day);
+  return (
+    <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px) saturate(1.06)', WebkitBackdropFilter: 'blur(9px) saturate(1.06)', borderRadius: '20px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', padding: '52px 20px 20px', position: 'relative', marginTop: '38px', transition: 'border-color .6s, box-shadow .6s, background .6s' }}>
+      <img ref={charRef} src={theme.char} alt="" style={{ width: '82px', height: '82px', position: 'absolute', top: '-42px', left: '50%', marginLeft: '-41px', filter: 'drop-shadow(0 8px 16px rgba(60,40,70,.18))' }} />
+      <h3 style={{ fontSize: '1.04rem', textAlign: 'center', margin: '0 0 12px', color: 'var(--gg-text)', fontWeight: 700 }}>{L.fmtDate(month, day, L.wd[date.getDay()])}</h3>
+      {sc && <div style={{ display: 'flex', justifyContent: 'center' }}><div ref={badgeRef} style={{ fontSize: '1rem', fontWeight: 800, padding: '6px 20px', borderRadius: '999px', background: sc[0], color: sc[1], transition: 'background .5s, color .5s', boxShadow: schedule && isPaidLeave(schedule.shiftId) ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }}>{shiftLabel}</div></div>}
+      {timeStr && <p style={{ textAlign: 'center', fontSize: '.9rem', fontWeight: 600, color: 'var(--gg-text)', margin: '11px 0 0' }}>{timeStr}</p>}
+      <GRow gomi={gomi} gc={gc} L={L} />
+      <WRow wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} wxPlace={L.wxPlace} />
+      <p style={{ textAlign: 'center', fontSize: '.82rem', color: 'var(--gg-tsoft)', margin: '13px 0 0', lineHeight: 1.6 }}>{L.msg[seasonKey]}</p>
+    </div>
+  );
+}
+
+function GRow({ gomi, gc, L }: { gomi: { kind: GomiKind } | null; gc: [string, string, string] | null; L: typeof LANG[LangKey] }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '14px', padding: '10px 14px', borderRadius: '14px', background: 'var(--gg-soft)', flexWrap: 'wrap', transition: 'background .6s' }}>
+      {gomi && gc ? (
+        <>
+          <span style={{ width: '11px', height: '11px', borderRadius: '50%', background: gc[2], flex: '0 0 auto', transition: 'background .5s' }} />
+          <span style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--gg-text)' }}>{L.gomi[gomi.kind]?.[1] ?? gomi.kind}</span>
+          <span style={{ fontSize: '.72rem', color: 'var(--gg-tsoft)' }}>{L.gomiNote}</span>
+        </>
+      ) : <span style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--gg-tsoft)' }}>{L.noGomi}</span>}
+    </div>
+  );
+}
+
+function WRow({ wxText, wxDotColor, wxTemp, wxPop, wxPlace }: { wxText: string; wxDotColor: string | null; wxTemp: string; wxPop: string; wxPlace: string }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', marginTop: '10px', padding: '10px 14px', borderRadius: '14px', background: 'var(--gg-soft)', transition: 'background .6s' }}>
+      <div style={{ fontSize: '.66rem', fontWeight: 800, color: 'var(--gg-tsoft)', letterSpacing: '.06em' }}>{wxPlace}</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {wxDotColor && <span style={{ width: '11px', height: '11px', borderRadius: '50%', background: wxDotColor, flex: '0 0 auto' }} />}
+        <span style={{ fontSize: wxDotColor ? '.88rem' : '.86rem', fontWeight: 700, color: wxDotColor ? 'var(--gg-text)' : 'var(--gg-tsoft)' }}>{wxText}</span>
+        {wxTemp && <span style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--gg-text)' }}>{wxTemp}</span>}
+        {wxPop && <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--gg-tsoft)' }}>{wxPop}</span>}
+      </div>
     </div>
   );
 }
