@@ -182,6 +182,9 @@ export default function SeasonDecorations({ season, lang }: Props) {
         <>
           <img src="/assets/winter/crystal-01.svg" alt="" style={{ position: 'fixed', top: '7%', right: '-6px', width: '46px', zIndex: 2, pointerEvents: 'none', opacity: 0.7, animation: 'gg-spinslow 26s linear infinite' }} />
           <img src="/assets/characters/winter-bunny.svg" alt="" style={{ position: 'fixed', bottom: safe(6), left: '8px', width: '62px', zIndex: 4, pointerEvents: 'none', animation: 'gg-breathe 3.4s ease-in-out infinite' }} />
+          {/* Claims the strip the engine treats as snow so a touch-drag rolls a
+              snowball instead of scrolling the page. Tools sit above it. */}
+          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, height: '90px', zIndex: 6, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }} />
           <div onPointerDown={toolDown} data-tool="1" title={L.digHint} style={{ position: 'fixed', bottom: '4px', right: '10px', zIndex: 7, cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
             <img src="/assets/tools/shovel.svg" id="gg-shovel" alt="" draggable={false} style={{ width: '54px', display: 'block', pointerEvents: 'none', filter: 'drop-shadow(0 6px 12px rgba(80,110,150,.28))' }} />
           </div>
