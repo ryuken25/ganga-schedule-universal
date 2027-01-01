@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasAdminPassword } from '@/lib/pin-auth';
 import { upsertSchedule } from '@/lib/schedule-service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-function authorized(req: NextRequest) {
-  const header = req.headers.get('x-admin-password') || '';
-  const expected = process.env.ADMIN_PASSWORD || '';
-  return expected && header === expected;
-}
-
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!hasAdminPassword(req)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
   try {

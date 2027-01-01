@@ -98,6 +98,126 @@ a:hover { color: #E86A8F; }
   50% { transform: translateX(-50%) translateY(-4px); }
 }
 
+@keyframes gg-no {
+  0%, 100% { transform: none; }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+.gg-link {
+  padding: 6px 2px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--gg-tsoft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* PIN page */
+.gg-pin {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 320px;
+  padding: 56px 24px 20px;
+  border: 1px solid var(--gg-bord);
+  border-radius: 20px;
+  background: var(--gg-card);
+  box-shadow: var(--gg-sh);
+  text-align: center;
+  color: var(--gg-text);
+}
+.gg-pin-char { position: absolute; top: -48px; left: 50%; width: 92px; height: 92px; margin-left: -46px; }
+.gg-pin h1 { margin: 0; font-size: 1.16rem; font-weight: 900; }
+.gg-pin p { margin: 4px 0 0; min-height: 1.5em; font-size: .86rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-pin p[data-error] { color: #C2406B; }
+.gg-pin-dots { display: flex; justify-content: center; gap: 16px; margin: 16px 0 20px; }
+.gg-pin-dots span { width: 16px; height: 16px; border: 2px solid var(--gg-acc); border-radius: 5px; background: #fff; }
+.gg-pin-dots span[data-on] { background: var(--gg-acc); }
+.gg-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; padding: 1px; border-radius: 14px; overflow: hidden; background: var(--gg-bord); }
+.gg-pin-keys > * { height: 56px; background: rgba(255, 255, 255, .92); }
+.gg-pin-keys button { display: flex; align-items: center; justify-content: center; border: none; font: inherit; font-size: 1.3rem; font-weight: 700; color: var(--gg-text); cursor: pointer; touch-action: manipulation; }
+.gg-pin-keys button:active { background: var(--gg-soft); }
+.gg-pin-keys button:disabled { opacity: .6; cursor: default; }
+
+/* Year page */
+/* Above the snow canvas, whose flakes would look like marks on the squares. */
+.gg-year { position: relative; z-index: 7; max-width: 552px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px calc(env(safe-area-inset-bottom, 0px) + 24px); }
+.gg-year[data-desktop] { max-width: 948px; }
+.gg-year-body { display: block; }
+.gg-year[data-desktop] .gg-year-body { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 20px; align-items: start; }
+
+.gg-year-tabs { display: flex; gap: 3px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
+.gg-year-tabs::-webkit-scrollbar { display: none; }
+.gg-year-tabs button { flex: 0 0 auto; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 9px 12px 8px; border: 1px solid var(--gg-bord); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--gg-soft); font: inherit; font-size: .78rem; font-weight: 700; color: var(--gg-tsoft); cursor: pointer; }
+.gg-year-tabs button[aria-pressed="true"] { background: #fff; color: var(--gg-text); font-weight: 900; }
+.gg-year-tabs .gg-year-add { border-color: transparent; background: none; }
+
+.gg-year-sheet { padding: 14px 12px 14px 6px; border: 1px solid var(--gg-bord); border-radius: 14px; background: #fff; box-shadow: var(--gg-sh); }
+.gg-year-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 22px; color: var(--gg-text); }
+.gg-year-title h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.15rem; font-weight: 900; line-height: 1.3; overflow-wrap: anywhere; }
+.gg-year-grid { display: grid; grid-template-columns: 20px repeat(12, minmax(0, 1fr)); gap: 1px; }
+.gg-year-grid > * { height: 22px; }
+.gg-year-head, .gg-year-num { display: flex; align-items: center; justify-content: center; font-size: .66rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-year-head[data-now] { color: var(--gg-text); font-weight: 900; }
+.gg-year-no { display: flex; align-items: center; justify-content: center; font-size: .7rem; color: var(--gg-tsoft); opacity: .45; }
+.gg-year-grid button { position: relative; padding: 0; border: none; background: var(--gg-soft); box-shadow: inset 0 0 0 1px rgba(40, 50, 70, .09); cursor: pointer; touch-action: manipulation; }
+.gg-year-grid button[data-today]::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px var(--gg-text); }
+.gg-year-grid button[aria-pressed="true"] { z-index: 1; outline: 2.5px solid var(--gg-text); outline-offset: 0; }
+
+.gg-year-panel { position: sticky; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 5; margin-top: 10px; padding: 8px; border: 1px solid var(--gg-bord); border-radius: 14px; background: #fff; box-shadow: 0 6px 24px rgba(50, 60, 80, .2); color: var(--gg-text); }
+.gg-year[data-desktop] .gg-year-panel { top: 16px; bottom: auto; margin-top: 36px; padding: 16px; box-shadow: var(--gg-sh); }
+.gg-year-day { display: flex; align-items: center; gap: 6px; }
+.gg-year-day > div { flex: 1; min-width: 0; text-align: center; line-height: 1.35; }
+.gg-year-day strong { display: block; font-size: .9rem; font-weight: 900; }
+.gg-year-day span { display: block; font-size: .74rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-year-day button { width: 40px; height: 40px; border: none; background: none; font: inherit; font-size: 1.5rem; font-weight: 700; color: var(--gg-text); cursor: pointer; touch-action: manipulation; }
+.gg-year-options { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; margin: 4px 0 0; padding: 0; list-style: none; max-height: 34dvh; overflow-y: auto; }
+.gg-year[data-desktop] .gg-year-options { grid-template-columns: 1fr; margin-top: 12px; max-height: none; }
+.gg-year-options button, .gg-year-options li > div { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px 4px 6px; border: none; border-radius: 8px; background: none; font: inherit; text-align: left; color: var(--gg-text); }
+.gg-year-options button { cursor: pointer; touch-action: manipulation; }
+.gg-year-options button:disabled { cursor: default; opacity: .6; }
+.gg-year-options [aria-pressed="true"], .gg-year-options [data-on] { background: var(--gg-soft); box-shadow: inset 0 0 0 2px var(--gg-acc); }
+.gg-year-options i { flex: 0 0 auto; width: 20px; height: 20px; box-shadow: inset 0 0 0 1px rgba(40, 50, 70, .12); }
+.gg-year-options span { flex: 1; min-width: 0; font-size: .76rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.gg-year[data-desktop] .gg-year-options span { font-size: .86rem; }
+.gg-year-options b { font-size: .72rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-year-pic { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 18px; color: var(--gg-text); }
+
+/* Editor */
+.gg-edit { width: calc(100% - 24px); max-width: 420px; max-height: 88dvh; padding: 0; border: none; border-radius: 20px; background: #fff; color: var(--gg-text); box-shadow: 0 20px 60px rgba(60, 40, 70, .3); overscroll-behavior: contain; }
+.gg-edit::backdrop { background: rgba(60, 45, 72, .4); }
+.gg-edit form { padding: 20px; }
+.gg-edit h2 { margin: 0; font-size: 1.1rem; font-weight: 900; }
+.gg-edit-label { display: block; margin: 16px 0 4px; font-size: .78rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-line { width: 100%; min-width: 0; padding: 7px 2px; border: none; border-bottom: 2px solid var(--gg-bord); border-radius: 0; background: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--gg-text); }
+.gg-line::placeholder { color: var(--gg-tsoft); opacity: .7; font-weight: 500; }
+.gg-line:focus { outline: none; border-bottom-color: var(--gg-acc); }
+.gg-edit-icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.gg-edit-icons button { display: flex; align-items: center; justify-content: center; height: 46px; border: none; border-radius: 10px; background: none; color: var(--gg-tsoft); cursor: pointer; }
+.gg-edit-icons button[aria-pressed="true"] { background: var(--gg-soft); box-shadow: inset 0 0 0 2px var(--gg-acc); color: var(--gg-text); }
+.gg-edit-rows { margin: 0; padding: 0; list-style: none; }
+.gg-edit-rows li > div:first-child { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.gg-edit-swatch { flex: 0 0 auto; width: 32px; height: 32px; border: none; box-shadow: inset 0 0 0 1px rgba(40, 50, 70, .15); cursor: pointer; }
+.gg-edit-mini { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 32px; height: 40px; border: none; background: none; color: var(--gg-tsoft); cursor: pointer; }
+.gg-edit-mini:disabled { opacity: .25; cursor: default; }
+.gg-edit-colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 4px 0 10px; }
+.gg-edit-colors button { height: 32px; border: none; cursor: pointer; }
+.gg-edit-colors button[aria-pressed="true"] { outline: 2.5px solid var(--gg-text); outline-offset: 1px; }
+.gg-edit-colors label { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 4px; font-size: .8rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-edit-colors input { width: 56px; height: 32px; padding: 0; border: none; background: none; cursor: pointer; }
+.gg-edit-err { margin: 12px 0 0; font-size: .84rem; font-weight: 700; color: #C2406B; }
+.gg-edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 18px; }
+.gg-edit-save { height: 44px; padding: 0 26px; border: none; border-radius: 12px; background: var(--gg-text); font: inherit; font-size: .92rem; font-weight: 900; color: #fff; cursor: pointer; }
+.gg-edit-save:disabled { opacity: .5; }
+.gg-edit-del { margin-left: auto; color: #C2406B; }
+
+button:focus-visible { outline: 2.5px solid var(--gg-text); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .001s !important;

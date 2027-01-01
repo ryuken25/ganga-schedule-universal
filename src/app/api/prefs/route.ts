@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSql } from '@/db';
+import { deny } from '@/lib/pin-auth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -39,7 +40,9 @@ function toApi(row: PrefsRow) {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = deny(req, 'viewer');
+  if (denied) return denied;
   try {
     const sql = getSql();
     const rows = (await sql`
@@ -54,6 +57,8 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const denied = deny(req, 'admin');
+  if (denied) return denied;
   let body: Record<string, unknown>;
   try {
     body = await req.json();
