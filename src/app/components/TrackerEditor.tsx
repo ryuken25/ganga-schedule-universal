@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LangKey } from '@/lib/i18n';
 import { TT } from '@/lib/tracker-text';
-import { MAX_LABEL, MAX_OPTIONS, MAX_TITLE, TRACKER_ICONS, optionLabel, trackerTitle, type Tracker, type TrackerIcon as IconName } from '@/lib/trackers';
+import { MAX_LABEL, MAX_OPTIONS, MAX_TITLE, TRACKER_ICONS, optionLabel, trackerTitle, type Tracker, type TrackerKind, type TrackerIcon as IconName } from '@/lib/trackers';
 import TrackerIcon from './TrackerIcon';
 import { checkPin } from './YearTracker';
 
@@ -28,6 +28,7 @@ export default function TrackerEditor({ tracker, lang, onClose, onSaved, onDelet
   const T = TT[lang];
   const startTitle = tracker ? trackerTitle(tracker, lang) : '';
   const [title, setTitle] = useState(startTitle);
+  const [kind, setKind] = useState<TrackerKind>(tracker?.kind ?? 'color');
   const [icon, setIcon] = useState<IconName>(tracker?.icon ?? 'heart');
   const [rows, setRows] = useState<Row[]>(() => tracker
     ? tracker.options.map((o) => ({ id: o.id, text: optionLabel(tracker.id, o, lang), color: o.color }))
@@ -79,15 +80,19 @@ export default function TrackerEditor({ tracker, lang, onClose, onSaved, onDelet
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || rows.some((r) => !r.text.trim())) { setErr(T.fill); return; }
+    // A ticked sheet has one option, which goes by the sheet's own name.
+    const sent = kind === 'check' ? rows.slice(0, 1) : rows;
+    if (!title.trim() || (kind === 'color' && rows.some((r) => !r.text.trim()))) { setErr(T.fill); return; }
     // Wording left as it was keeps following the language switch.
     const keep = <V,>(text: string, shown: string, stored: V) => (text.trim() === shown ? stored : text.trim());
     const res = await send(tracker ? 'PUT' : 'POST', {
       title: tracker ? keep(title, startTitle, tracker.title) : title.trim(),
+      kind,
       icon,
-      options: rows.map((r) => {
+      options: sent.map((r) => {
         const old = tracker?.options.find((o) => o.id === r.id);
-        return { id: r.id, color: r.color, label: old && tracker ? keep(r.text, optionLabel(tracker.id, old, lang), old.label) : r.text.trim() };
+        const text = r.text.trim() || title.trim().slice(0, MAX_LABEL);
+        return { id: r.id, color: r.color, label: old && tracker ? keep(text, optionLabel(tracker.id, old, lang), old.label) : text };
       }),
     });
     if (res) onSaved(res.tracker);
@@ -114,19 +119,26 @@ export default function TrackerEditor({ tracker, lang, onClose, onSaved, onDelet
           ))}
         </div>
 
-        <div className="gg-edit-label">{T.options}</div>
+        <div className="gg-edit-label">{T.kind}</div>
+        <div className="gg-edit-kind">
+          {(['color', 'check'] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setOpenColor(null); }}>{k === 'color' ? T.kindColor : T.kindCheck}</button>
+          ))}
+        </div>
+
+        <div className="gg-edit-label">{kind === 'check' ? T.checkColor : T.options}</div>
         <ul className="gg-edit-rows">
-          {rows.map((r, i) => (
+          {(kind === 'check' ? rows.slice(0, 1) : rows).map((r, i) => (
             <li key={r.id}>
               <div>
                 <button type="button" className="gg-edit-swatch" style={{ background: r.color }} aria-label={`${T.color} ${r.text}`} aria-expanded={openColor === r.id} onClick={() => setOpenColor(openColor === r.id ? null : r.id)} />
-                <input className="gg-line" value={r.text} maxLength={MAX_LABEL} placeholder={T.optionPh} aria-label={`${T.options} ${i + 1}`} onChange={(e) => patch(r.id, { text: e.target.value })} />
+                {kind === 'color' && <><input className="gg-line" value={r.text} maxLength={MAX_LABEL} placeholder={T.optionPh} aria-label={`${T.options} ${i + 1}`} onChange={(e) => patch(r.id, { text: e.target.value })} />
                 <button type="button" className="gg-edit-mini" disabled={i === 0} aria-label={`${T.up} ${r.text}`} onClick={() => moveUp(i)}>
                   <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg>
                 </button>
                 <button type="button" className="gg-edit-mini" disabled={rows.length === 1} aria-label={`${T.remove} ${r.text}`} onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))}>
                   <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
-                </button>
+                </button></>}
               </div>
               {openColor === r.id && (
                 <div className="gg-edit-colors">
@@ -139,7 +151,7 @@ export default function TrackerEditor({ tracker, lang, onClose, onSaved, onDelet
             </li>
           ))}
         </ul>
-        {rows.length < MAX_OPTIONS && <button type="button" className="gg-link" onClick={addRow}>{T.addOption}</button>}
+        {kind === 'color' && rows.length < MAX_OPTIONS && <button type="button" className="gg-link" onClick={addRow}>{T.addOption}</button>}
 
         {err && <p role="alert" className="gg-edit-err">{err}</p>}
         <div className="gg-edit-foot">

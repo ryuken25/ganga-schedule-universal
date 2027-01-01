@@ -186,6 +186,10 @@ a:hover { color: #E86A8F; }
 .gg-year-options span { flex: 1; min-width: 0; font-size: .76rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .gg-year[data-desktop] .gg-year-options span { font-size: .86rem; }
 .gg-year-options b { font-size: .72rem; font-weight: 700; color: var(--gg-tsoft); }
+.gg-year-options[data-check] { grid-template-columns: 1fr; }
+.gg-year-options[data-check] button, .gg-year-options[data-check] li > div { min-height: 48px; gap: 12px; }
+.gg-year-options[data-check] i { display: flex; width: 30px; height: 30px; box-shadow: inset 0 0 0 2px rgba(40, 50, 70, .28); }
+.gg-year-options[data-check] span { font-size: .92rem; }
 .gg-year-pic { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 18px; color: var(--gg-text); }
 
 /* Editor */
@@ -197,9 +201,12 @@ a:hover { color: #E86A8F; }
 .gg-line { width: 100%; min-width: 0; padding: 7px 2px; border: none; border-bottom: 2px solid var(--gg-bord); border-radius: 0; background: none; font: inherit; font-size: 16px; font-weight: 700; color: var(--gg-text); }
 .gg-line::placeholder { color: var(--gg-tsoft); opacity: .7; font-weight: 500; }
 .gg-line:focus { outline: none; border-bottom-color: var(--gg-acc); }
-.gg-edit-icons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.gg-edit-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .gg-edit-icons button { display: flex; align-items: center; justify-content: center; height: 46px; border: none; border-radius: 10px; background: none; color: var(--gg-tsoft); cursor: pointer; }
 .gg-edit-icons button[aria-pressed="true"] { background: var(--gg-soft); box-shadow: inset 0 0 0 2px var(--gg-acc); color: var(--gg-text); }
+.gg-edit-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.gg-edit-kind button { height: 42px; border: none; border-radius: 10px; background: none; font: inherit; font-size: .86rem; font-weight: 700; color: var(--gg-tsoft); cursor: pointer; }
+.gg-edit-kind button[aria-pressed="true"] { background: var(--gg-soft); box-shadow: inset 0 0 0 2px var(--gg-acc); color: var(--gg-text); }
 .gg-edit-rows { margin: 0; padding: 0; list-style: none; }
 .gg-edit-rows li > div:first-child { display: flex; align-items: center; gap: 8px; min-height: 48px; }
 .gg-edit-swatch { flex: 0 0 auto; width: 32px; height: 32px; border: none; box-shadow: inset 0 0 0 1px rgba(40, 50, 70, .15); cursor: pointer; }
