@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LANG, type LangKey } from '@/lib/i18n';
 import type { Role } from '@/lib/pin-auth';
 import { TT } from '@/lib/tracker-text';
-import { optionLabel, trackerTitle, type Marks, type Tracker } from '@/lib/trackers';
+import { optionLabel, trackerTitle, type Marks, type Tracker, type TrackerOption } from '@/lib/trackers';
 import { NBtn } from './controls';
 import TrackerEditor from './TrackerEditor';
 import TrackerIcon from './TrackerIcon';
@@ -31,6 +31,18 @@ const parts = (k: string) => k.split('-').map(Number) as [number, number, number
 export function checkPin(res: Response) {
   if (res.status === 401 || res.status === 403) window.location.reload();
   return res;
+}
+
+/** Dark or white, whichever reads better on the square's colour. */
+const inkOn = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#2E3A48' : '#fff';
+};
+
+function Tick({ size, color }: { size: number; color: string }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', margin: 'auto' }}><path d="M4 10.5l4.200 4.500L16 5.500" /></svg>
+  );
 }
 
 export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, pinButton }: Props) {
@@ -74,6 +86,9 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
   }, [year, reload]);
 
   const tracker = trackers?.find((t) => t.id === activeId) ?? trackers?.[0] ?? null;
+  const check = tracker?.kind === 'check';
+  const nameOf = (o: TrackerOption) => (check && tracker ? trackerTitle(tracker, lang) : optionLabel(tracker?.id ?? '', o, lang));
+  const emptyText = check ? T.unchecked : T.empty;
   const trackerMarks = useMemo(() => (tracker && marks[tracker.id]) || {}, [tracker, marks]);
 
   const colorOf = useMemo(
@@ -171,20 +186,20 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
         <button type="button" onClick={() => stepDay(-1)} aria-label={T.prevDay}>‹</button>
         <div>
           <strong>{dateText}</strong>
-          <span>{saveErr ? T.saveErr : !ready ? T.loading : currentOption ? optionLabel(tracker.id, currentOption, lang) : T.empty}</span>
+          <span>{saveErr ? T.saveErr : !ready ? T.loading : currentOption ? nameOf(currentOption) : emptyText}</span>
         </div>
         <button type="button" onClick={() => stepDay(1)} aria-label={T.nextDay}>›</button>
       </div>
-      <ul className="gg-year-options">
+      <ul className="gg-year-options" data-check={check ? '1' : undefined}>
         {tracker.options.map((o) => {
+          const on = current === o.id;
           const inner = (
             <>
-              <i style={{ background: o.color }} />
-              <span>{optionLabel(tracker.id, o, lang)}</span>
+              <i style={{ background: check && !on ? '#fff' : o.color }}>{check && on && <Tick size={22} color={inkOn(o.color)} />}</i>
+              <span>{nameOf(o)}</span>
               <b>{counts[o.id] ?? 0}</b>
             </>
           );
-          const on = current === o.id;
           return (
             <li key={o.id}>
               {admin ? (
@@ -196,7 +211,7 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
       </ul>
       {isDesktop && (
         <div className="gg-year-pic">
-          {admin && current ? <button type="button" className="gg-link" onClick={() => mark(tracker.id, sel, null, current)}>{T.clear}</button> : <span />}
+          {admin && !check && currentOption ? <button type="button" className="gg-link" onClick={() => mark(tracker.id, sel, null, current)}>{T.clear}</button> : <span />}
           <TrackerIcon name={tracker.icon} size={84} />
         </div>
       )}
@@ -258,10 +273,12 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
                         return (
                           <button
                             key={`${d}-${m}`} type="button" data-d={k} tabIndex={k === sel ? 0 : -1}
-                            data-today={k === today ? '1' : undefined} aria-pressed={k === sel}
-                            aria-label={`${L.fmtDate(m, d, L.wd[new Date(year, m, d).getDay()])}, ${opt ? optionLabel(tracker.id, opt, lang) : T.empty}`}
+                            data-today={k === today && !(check && opt) ? '1' : undefined} aria-pressed={k === sel}
+                            aria-label={`${L.fmtDate(m, d, L.wd[new Date(year, m, d).getDay()])}, ${opt ? nameOf(opt) : emptyText}`}
                             onClick={() => setSel(k)} style={{ background: colorOf[trackerMarks[k]] }}
-                          />
+                          >
+                            {check && opt && <Tick size={15} color={inkOn(opt.color)} />}
+                          </button>
                         );
                       }),
                     ])}

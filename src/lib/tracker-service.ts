@@ -14,7 +14,7 @@ async function create() {
   const sql = getSql();
   const starters = JSON.stringify(
     PRESETS.map((p, i) => ({
-      id: p.id, icon: p.icon, position: i,
+      id: p.id, kind: p.kind, icon: p.icon, position: i,
       options: p.options.map(({ id, color }) => ({ id, color, label: null })),
     })),
   );
@@ -24,6 +24,7 @@ async function create() {
     sql`CREATE TABLE IF NOT EXISTS trackers (
       id TEXT PRIMARY KEY,
       title TEXT,
+      kind TEXT NOT NULL DEFAULT 'color',
       icon TEXT NOT NULL,
       options JSONB NOT NULL,
       position INTEGER NOT NULL,
@@ -37,10 +38,17 @@ async function create() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (tracker_id, date)
     )`,
+    // Databases from before ticked sheets have no hangout row yet: move them over once.
+    sql`ALTER TABLE trackers ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'color'`,
+    sql`UPDATE trackers SET
+        kind = CASE WHEN id = 'cry' THEN 'check' ELSE kind END,
+        options = CASE WHEN id = 'cry' THEN jsonb_path_query_array(options, '$[*] ? (@.id == "yes")') ELSE options END,
+        position = CASE id WHEN 'mood' THEN 0 WHEN 'cry' THEN 1 ELSE position + 2 END
+      WHERE NOT EXISTS (SELECT 1 FROM trackers WHERE id = 'hangout')`,
     // Deleted sheets keep their row, so this never brings one back.
-    sql`INSERT INTO trackers (id, icon, options, position)
-      SELECT x.id, x.icon, x.options, x.position
-      FROM jsonb_to_recordset(${starters}::jsonb) AS x(id TEXT, icon TEXT, options JSONB, position INTEGER)
+    sql`INSERT INTO trackers (id, kind, icon, options, position)
+      SELECT x.id, x.kind, x.icon, x.options, x.position
+      FROM jsonb_to_recordset(${starters}::jsonb) AS x(id TEXT, kind TEXT, icon TEXT, options JSONB, position INTEGER)
       ON CONFLICT (id) DO NOTHING`,
   ]);
 }
@@ -48,7 +56,7 @@ async function create() {
 export async function listTrackers(): Promise<Tracker[]> {
   await ensure();
   return (await getSql()`
-    SELECT id, title, icon, options FROM trackers WHERE deleted_at IS NULL ORDER BY position, id
+    SELECT id, kind, title, icon, options FROM trackers WHERE deleted_at IS NULL ORDER BY position, id
   `) as Tracker[];
 }
 
@@ -86,8 +94,8 @@ export async function createTracker(t: TrackerInput): Promise<Tracker> {
   await ensure();
   const id = `t_${randomBytes(6).toString('hex')}`;
   await getSql()`
-    INSERT INTO trackers (id, title, icon, options, position)
-    SELECT ${id}, ${t.title}, ${t.icon}, ${JSON.stringify(t.options)}::jsonb, COALESCE(MAX(position), -1) + 1 FROM trackers
+    INSERT INTO trackers (id, kind, title, icon, options, position)
+    SELECT ${id}, ${t.kind}, ${t.title}, ${t.icon}, ${JSON.stringify(t.options)}::jsonb, COALESCE(MAX(position), -1) + 1 FROM trackers
   `;
   return { id, ...t };
 }
@@ -95,7 +103,7 @@ export async function createTracker(t: TrackerInput): Promise<Tracker> {
 export async function updateTracker(id: string, t: TrackerInput): Promise<boolean> {
   await ensure();
   const rows = (await getSql()`
-    UPDATE trackers SET title = ${t.title}, icon = ${t.icon}, options = ${JSON.stringify(t.options)}::jsonb, updated_at = NOW()
+    UPDATE trackers SET kind = ${t.kind}, title = ${t.title}, icon = ${t.icon}, options = ${JSON.stringify(t.options)}::jsonb, updated_at = NOW()
     WHERE id = ${id} AND deleted_at IS NULL RETURNING id
   `) as unknown[];
   return rows.length > 0;

@@ -1,11 +1,14 @@
 import type { LangKey } from '@/lib/i18n';
 
-export const TRACKER_ICONS = ['smile', 'tear', 'mug', 'house', 'desk', 'moon', 'heart', 'book', 'run', 'coin'] as const;
+export const TRACKER_ICONS = ['smile', 'tear', 'mug', 'house', 'desk', 'friends', 'moon', 'heart', 'book', 'run', 'coin'] as const;
 export type TrackerIcon = (typeof TRACKER_ICONS)[number];
+
+/** 'color' picks one of several options a day. 'check' has one option, so a day is ticked or not. */
+export type TrackerKind = 'color' | 'check';
 
 /** `label` and `title` are null while the built-in wording is used, which follows the language. */
 export type TrackerOption = { id: string; label: string | null; color: string };
-export type TrackerInput = { title: string | null; icon: TrackerIcon; options: TrackerOption[] };
+export type TrackerInput = { kind: TrackerKind; title: string | null; icon: TrackerIcon; options: TrackerOption[] };
 export type Tracker = TrackerInput & { id: string };
 /** tracker id -> 'YYYY-MM-DD' -> option id */
 export type Marks = Record<string, Record<string, string>>;
@@ -17,6 +20,7 @@ export const MAX_LABEL = 40;
 type Words = Record<LangKey, string>;
 type Preset = {
   id: string;
+  kind: TrackerKind;
   icon: TrackerIcon;
   title: Words;
   options: Array<{ id: string; color: string; label: Words }>;
@@ -24,10 +28,10 @@ type Preset = {
 
 const o = (id: string, color: string, jp: string, idn: string) => ({ id, color, label: { jp, id: idn } });
 
-/** The five sheets a new database starts with. */
+/** The six sheets a new database starts with. */
 export const PRESETS: Preset[] = [
   {
-    id: 'mood', icon: 'smile', title: { jp: 'きぶん', id: 'Mood' },
+    id: 'mood', kind: 'color', icon: 'smile', title: { jp: 'きぶん', id: 'Mood' },
     options: [
       o('amazing', '#2F7D5B', 'さいこう', 'Luar biasa'),
       o('good', '#F4AFA9', 'いいかんじ', 'Baik'),
@@ -37,7 +41,15 @@ export const PRESETS: Preset[] = [
     ],
   },
   {
-    id: 'coffee', icon: 'mug', title: { jp: 'コーヒー', id: 'Kopi' },
+    id: 'cry', kind: 'check', icon: 'tear', title: { jp: 'ないた日', id: 'Nangis' },
+    options: [o('yes', '#4F8FD6', 'ないた', 'Nangis')],
+  },
+  {
+    id: 'hangout', kind: 'check', icon: 'friends', title: { jp: 'あそんだ日', id: 'Hangout' },
+    options: [o('yes', '#F29A4B', 'あそんだ', 'Hangout')],
+  },
+  {
+    id: 'coffee', kind: 'color', icon: 'mug', title: { jp: 'コーヒー', id: 'Kopi' },
     options: [
       o('none', '#F1E4CA', 'のんでない', 'Nggak ngopi'),
       o('one', '#D6AE7B', '1杯', '1 gelas'),
@@ -47,7 +59,7 @@ export const PRESETS: Preset[] = [
     ],
   },
   {
-    id: 'home', icon: 'house', title: { jp: 'おうちにいた日', id: 'Di rumah aja' },
+    id: 'home', kind: 'color', icon: 'house', title: { jp: 'おうちにいた日', id: 'Di rumah aja' },
     options: [
       o('all', '#6B3F24', '一日じゅう家', 'Seharian di rumah'),
       o('quick', '#C8693A', 'ちょっと外出', 'Keluar sebentar'),
@@ -56,14 +68,7 @@ export const PRESETS: Preset[] = [
     ],
   },
   {
-    id: 'cry', icon: 'tear', title: { jp: 'ないた日', id: 'Nangis' },
-    options: [
-      o('no', '#A8E0CC', 'ないてない', 'Nggak nangis'),
-      o('yes', '#4F8FD6', 'ないた', 'Nangis'),
-    ],
-  },
-  {
-    id: 'quit', icon: 'desk', title: { jp: '仕事をやめたい日', id: 'Pengen resign' },
+    id: 'quit', kind: 'color', icon: 'desk', title: { jp: '仕事をやめたい日', id: 'Pengen resign' },
     options: [
       o('like', '#F2785C', 'じつは好きな仕事', 'Sebenarnya suka kerjaanku'),
       o('vacation', '#7CC576', '休みがほしい', 'Butuh liburan'),
@@ -102,8 +107,10 @@ export function parseTracker(raw: unknown, id: string): TrackerInput | null {
 
   const title = text(r.title, MAX_TITLE, !!preset);
   if (title === undefined) return null;
+  if (r.kind !== 'color' && r.kind !== 'check') return null;
   if (!TRACKER_ICONS.includes(r.icon as TrackerIcon)) return null;
   if (!Array.isArray(r.options) || r.options.length < 1 || r.options.length > MAX_OPTIONS) return null;
+  if (r.kind === 'check' && r.options.length !== 1) return null;
 
   const options: TrackerOption[] = [];
   for (const x of r.options as Array<Record<string, unknown> | null>) {
@@ -115,5 +122,5 @@ export function parseTracker(raw: unknown, id: string): TrackerInput | null {
     if (label === undefined) return null;
     options.push({ id: oid, label, color });
   }
-  return { title, icon: r.icon as TrackerIcon, options };
+  return { kind: r.kind, title, icon: r.icon as TrackerIcon, options };
 }
