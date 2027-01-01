@@ -1,4 +1,5 @@
 import { getSql } from '@/db';
+import { SHIFT_META, SHIFT_ROW, type ShiftId } from '@/lib/shifts';
 
 export type ScheduleDTO = {
   id: number;
@@ -180,4 +181,19 @@ export async function upsertSchedule(input: {
   `) as DbRow[];
 
   return toDTO(rows[0]);
+}
+
+/** Changes one day's shift. The department comes from that day, or else from the nearest earlier day. */
+export async function setShift(date: string, shiftId: ShiftId) {
+  const rows = (await getSql()`
+    SELECT department FROM schedules WHERE date <= ${date}::date ORDER BY date DESC LIMIT 1
+  `) as Array<{ department: string | null }>;
+  return upsertSchedule({
+    date,
+    weekdayJp: '日月火水木金土'[new Date(`${date}T00:00:00Z`).getUTCDay()],
+    shiftJp: SHIFT_META[shiftId].labelJp,
+    shiftId,
+    ...SHIFT_ROW[shiftId],
+    department: rows[0]?.department ?? '',
+  });
 }

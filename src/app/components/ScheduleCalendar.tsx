@@ -11,7 +11,9 @@ import { wxInfo, type DailyWx, type HourlySlot } from '@/lib/weather';
 import SeasonDecorations from './SeasonDecorations';
 import ParticleCanvas from './ParticleCanvas';
 import YearTracker from './YearTracker';
+import { DayTrackers, ShiftEdit } from './DayEdit';
 import { NBtn, Tog } from './controls';
+import { useTrackers } from './useTrackers';
 import type { Role } from '@/lib/pin-auth';
 import { TT } from '@/lib/tracker-text';
 
@@ -56,6 +58,11 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   const wxFetchedRef = useRef(false);
   const wxFullFetchedRef = useRef(false);
 
+  const trackerData = useTrackers(page === 'month' ? year : null);
+  const monthRef = useRef('');
+  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}-`;
+  monthRef.current = monthKey;
+
   const seasonKey: SeasonKey = seasonOverride === 'auto' ? seasonForMonth(month) : seasonOverride;
   const theme = THEMES[seasonKey];
   const L = LANG[lang];
@@ -98,7 +105,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     setLoading(true);
     fetch(`/api/schedules?year=${year}&month=${month + 1}`)
       .then(r => r.json())
-      .then(data => { if (data.ok) setSchedules(data.schedules); setLoading(false); })
+      .then(data => { if (data.ok && monthRef.current === `${data.year}-${String(data.month).padStart(2, '0')}-`) setSchedules(data.schedules); setLoading(false); })
       .catch(() => setLoading(false));
   }, [year, month, initialYear, initialMonth, schedules.length]);
 
@@ -252,9 +259,14 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 
   const scheduleMap = useMemo(() => {
     const map: Record<number, ScheduleDTO> = {};
-    for (const s of schedules) map[parseInt(s.date.slice(8, 10), 10)] = s;
+    // The previous month stays in state until the next one has loaded.
+    for (const s of schedules) if (s.date.startsWith(monthKey)) map[parseInt(s.date.slice(8, 10), 10)] = s;
     return map;
-  }, [schedules]);
+  }, [schedules, monthKey]);
+
+  const onShiftSaved = useCallback((row: ScheduleDTO) => {
+    setSchedules((list) => [...list.filter((s) => s.date !== row.date), row]);
+  }, []);
 
   const startDow = new Date(year, month, 1).getDay();
   const dim = new Date(year, month + 1, 0).getDate();
@@ -337,10 +349,14 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : narrow ? 48 : 54} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
   );
   const pinButton = (
-    <button onClick={changePin} style={{ display: 'block', margin: '8px auto 0', padding: '6px 10px', border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '.74rem', fontWeight: 700, color: 'var(--gg-tsoft)', textDecoration: 'underline', textUnderlineOffset: '3px', cursor: 'pointer' }}>
-      {role === 'admin' ? T.asAdmin : T.asViewer}
-    </button>
+    <p style={{ margin: '8px 0 0', fontSize: '.78rem', fontWeight: 700, color: 'var(--gg-tsoft)' }}>
+      {role === 'admin' ? T.asAdmin : T.asViewer} <button type="button" className="gg-link" onClick={changePin}>{T.changePin}</button>
+    </p>
   );
+  const shiftEdit = role === 'admin' && (
+    <ShiftEdit key={`s${detailWxKey}`} date={detailWxKey} current={detailSchedule?.shiftId} lang={lang} seasonKey={seasonKey} onSaved={onShiftSaved} />
+  );
+  const dayTrackers = <DayTrackers key={`t${detailWxKey}`} date={detailWxKey} lang={lang} role={role} data={trackerData} />;
 
   return (
     <div style={rootVars}>
@@ -366,7 +382,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 
           {/* Single row on phones. The chip carries the full "30°・51%", so the
               rest shrinks another notch below 380px to keep it on one line. */}
-          <nav style={{ display: 'flex', alignItems: 'center', gap: isDesktop ? '7px' : narrow ? '2px' : '3px', marginBottom: '14px' }}>
+          <nav style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isDesktop ? '7px' : narrow ? '2px' : '3px', marginBottom: '14px' }}>
             <NBtn onClick={prevMonth} label="‹" small={!isDesktop} narrow={narrow} />
             <NBtn onClick={goToday} label={L.today} wide small={!isDesktop} narrow={narrow} />
             <NBtn onClick={nextMonth} label="›" small={!isDesktop} narrow={narrow} />
@@ -424,7 +440,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 
         {isDesktop && (
           <aside style={{ flex: '0 0 288px', marginTop: '74px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <DCard theme={theme} seasonKey={seasonKey} L={L} year={year} month={month} day={detailDay} schedule={detailSchedule} sc={detailSc} shiftLabel={detailShiftLabel} timeStr={detailTimeStr} gomi={detailGomi} gc={detailGomiColors} wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} charRef={charRef} badgeRef={badgeRef} />
+            <DCard theme={theme} seasonKey={seasonKey} L={L} year={year} month={month} day={detailDay} schedule={detailSchedule} sc={detailSc} shiftLabel={detailShiftLabel} timeStr={detailTimeStr} gomi={detailGomi} gc={detailGomiColors} wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} charRef={charRef} badgeRef={badgeRef} shiftEdit={shiftEdit} dayTrackers={dayTrackers} />
             <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px)', WebkitBackdropFilter: 'blur(9px)', borderRadius: '20px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', padding: '16px 18px', transition: 'border-color .6s, box-shadow .6s, background .6s' }}>
               <div style={{ fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-tsoft)', marginBottom: '10px', letterSpacing: '.06em' }}>{L.legendTitle}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -452,11 +468,16 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
             <button onClick={() => setSelectedDay(null)} aria-label="Close" style={{ position: 'absolute', top: '12px', right: '14px', width: '34px', height: '34px', border: 'none', background: 'var(--gg-soft)', borderRadius: '50%', fontSize: '1.2rem', color: 'var(--gg-tsoft)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'inherit' }}>×</button>
             <img ref={charRef} src={theme.char} alt="" style={{ width: '78px', height: '78px', margin: '-58px auto 0', display: 'block', filter: 'drop-shadow(0 8px 16px rgba(60,40,70,.18))' }} />
             <h3 style={{ fontSize: '1.06rem', textAlign: 'center', margin: '8px 0 14px', color: 'var(--gg-text)', fontWeight: 700 }}>{L.fmtDate(month, detailDay, L.wd[detailDate.getDay()])}</h3>
+            {/* Scrolls by itself, so the character above can stick out of the sheet. */}
+            <div style={{ maxHeight: 'calc(100dvh - 210px)', overflowY: 'auto', overscrollBehavior: 'contain', margin: '0 -8px', padding: '2px 8px' }}>
             {detailSc && <div style={{ display: 'flex', justifyContent: 'center' }}><div ref={badgeRef} style={{ fontSize: '1rem', fontWeight: 800, padding: '6px 20px', borderRadius: '999px', background: detailSc[0], color: detailSc[1], transition: 'background .5s, color .5s', boxShadow: detailSchedule && isPaidLeave(detailSchedule.shiftId) ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }}>{detailShiftLabel}</div></div>}
             {detailTimeStr && <p style={{ textAlign: 'center', fontSize: '.92rem', fontWeight: 600, color: 'var(--gg-text)', margin: '12px 0 0', minHeight: '1em' }}>{detailTimeStr}</p>}
+            {shiftEdit}
+            {dayTrackers}
             <GRow gomi={detailGomi} gc={detailGomiColors} L={L} />
             <WRow wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} wxPlace={L.wxPlace} />
             <p style={{ textAlign: 'center', fontSize: '.84rem', color: 'var(--gg-tsoft)', marginTop: '14px', lineHeight: 1.6 }}>{L.msg[seasonKey]}</p>
+            </div>
           </div>
         </div>
       )}
@@ -499,11 +520,12 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   );
 }
 
-function DCard({ theme, seasonKey, L, year, month, day, schedule, sc, shiftLabel, timeStr, gomi, gc, wxText, wxDotColor, wxTemp, wxPop, charRef, badgeRef }: {
+function DCard({ theme, seasonKey, L, year, month, day, schedule, sc, shiftLabel, timeStr, gomi, gc, wxText, wxDotColor, wxTemp, wxPop, charRef, badgeRef, shiftEdit, dayTrackers }: {
   theme: typeof THEMES[SeasonKey]; seasonKey: SeasonKey; L: typeof LANG[LangKey]; year: number; month: number; day: number; schedule: ScheduleDTO | undefined;
   sc: [string, string, string] | null; shiftLabel: string; timeStr: string; gomi: { kind: GomiKind } | null; gc: [string, string, string] | null;
   wxText: string; wxDotColor: string | null; wxTemp: string; wxPop: string;
   charRef: React.Ref<HTMLImageElement>; badgeRef: React.Ref<HTMLDivElement>;
+  shiftEdit: React.ReactNode; dayTrackers: React.ReactNode;
 }) {
   const date = new Date(year, month, day);
   return (
@@ -512,6 +534,8 @@ function DCard({ theme, seasonKey, L, year, month, day, schedule, sc, shiftLabel
       <h3 style={{ fontSize: '1.04rem', textAlign: 'center', margin: '0 0 12px', color: 'var(--gg-text)', fontWeight: 700 }}>{L.fmtDate(month, day, L.wd[date.getDay()])}</h3>
       {sc && <div style={{ display: 'flex', justifyContent: 'center' }}><div ref={badgeRef} style={{ fontSize: '1rem', fontWeight: 800, padding: '6px 20px', borderRadius: '999px', background: sc[0], color: sc[1], transition: 'background .5s, color .5s', boxShadow: schedule && isPaidLeave(schedule.shiftId) ? 'inset 0 0 0 1px var(--gg-acc)' : undefined }}>{shiftLabel}</div></div>}
       {timeStr && <p style={{ textAlign: 'center', fontSize: '.9rem', fontWeight: 600, color: 'var(--gg-text)', margin: '11px 0 0' }}>{timeStr}</p>}
+      {shiftEdit}
+      {dayTrackers}
       <GRow gomi={gomi} gc={gc} L={L} />
       <WRow wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} wxPlace={L.wxPlace} />
       <p style={{ textAlign: 'center', fontSize: '.82rem', color: 'var(--gg-tsoft)', margin: '13px 0 0', lineHeight: 1.6 }}>{L.msg[seasonKey]}</p>

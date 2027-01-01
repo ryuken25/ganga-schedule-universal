@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deny } from '@/lib/pin-auth';
-import { getNearestMonthWithData, getSchedulesByMonth } from '@/lib/schedule-service';
+import { getNearestMonthWithData, getSchedulesByMonth, setShift } from '@/lib/schedule-service';
+import { SHIFT_IDS } from '@/lib/shifts';
+import { isDate } from '@/lib/trackers';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -46,5 +48,20 @@ export async function GET(req: NextRequest) {
     const message = e instanceof Error ? e.message : 'DB error';
     console.error('[api/schedules]', message);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  const denied = deny(req, 'admin');
+  if (denied) return denied;
+  const b = await req.json().catch(() => null);
+  if (!isDate(b?.date) || !SHIFT_IDS.includes(b?.shiftId)) {
+    return NextResponse.json({ ok: false, error: 'Invalid shift' }, { status: 400 });
+  }
+  try {
+    return NextResponse.json({ ok: true, schedule: await setShift(b.date, b.shiftId) });
+  } catch (e) {
+    console.error('[api/schedules] PUT', e);
+    return NextResponse.json({ ok: false, error: 'server' }, { status: 500 });
   }
 }

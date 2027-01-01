@@ -2,8 +2,8 @@ import type { LangKey } from '@/lib/i18n';
 
 const jp = {
   month: '月', year: '一年',
-  asAdmin: 'へんしゅうできるPINで入っています・PINをかえる',
-  asViewer: '見るだけのPINで入っています・PINをかえる',
+  asAdmin: 'いま、へんしゅうできます。', asViewer: 'いまは見るだけです。', changePin: 'PINをかえる',
+  editShift: 'シフトをかえる', choose: 'えらぶ', checked: 'チェックあり',
   sub: '一日ひとマス、いろで残す一年',
   tabs: 'きろくの種類', add: '＋ ふやす', edit: 'へんしゅう',
   prevYear: '前の年', nextYear: '次の年', prevDay: '前の日', nextDay: '次の日',
@@ -24,8 +24,8 @@ const jp = {
 
 const id: typeof jp = {
   month: 'Bulan', year: 'Setahun',
-  asAdmin: 'Masuk sebagai admin, ganti PIN',
-  asViewer: 'Masuk sebagai penonton, ganti PIN',
+  asAdmin: 'Kamu admin, bisa mengubah isi.', asViewer: 'Kamu penonton, cuma bisa lihat.', changePin: 'Ganti PIN',
+  editShift: 'Ubah shift', choose: 'Pilih', checked: 'Dicentang',
   sub: 'Satu kotak untuk satu hari',
   tabs: 'Jenis catatan', add: '+ Tambah', edit: 'Ubah',
   prevYear: 'Tahun sebelumnya', nextYear: 'Tahun berikutnya', prevDay: 'Hari sebelumnya', nextDay: 'Hari berikutnya',
