@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { deny } from '@/lib/pin-auth';
 import { getNearestMonthWithData, getSchedulesByMonth } from '@/lib/schedule-service';
 
 export const dynamic = 'force-dynamic';
@@ -6,6 +7,8 @@ export const runtime = 'nodejs';
 export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
+  const denied = deny(req, 'viewer');
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const now = new Date();

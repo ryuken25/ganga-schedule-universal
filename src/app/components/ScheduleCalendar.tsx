@@ -10,25 +10,32 @@ import { LANG, type LangKey } from '@/lib/i18n';
 import { wxInfo, type DailyWx, type HourlySlot } from '@/lib/weather';
 import SeasonDecorations from './SeasonDecorations';
 import ParticleCanvas from './ParticleCanvas';
+import YearTracker from './YearTracker';
+import { NBtn, Tog } from './controls';
+import type { Role } from '@/lib/pin-auth';
+import { TT } from '@/lib/tracker-text';
 
 type Props = {
   initialYear: number;
   initialMonth: number;
   initialSchedules: ScheduleDTO[];
+  role: Role;
 };
 
 type ViewMode = 'shift' | 'gomi';
+type Page = 'month' | 'year';
 
-export default function ScheduleCalendar({ initialYear, initialMonth, initialSchedules }: Props) {
+export default function ScheduleCalendar({ initialYear, initialMonth, initialSchedules, role }: Props) {
   const [year, setYear] = useState(initialYear);
   const [month, setMonth] = useState(initialMonth - 1);
   const [schedules, setSchedules] = useState<ScheduleDTO[]>(initialSchedules);
   const [, setLoading] = useState(false);
   const [seasonOverride] = useState<'auto' | SeasonKey>('auto');
   const [mode, setMode] = useState<ViewMode>('shift');
+  const [page, setPage] = useState<Page>('month');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [lang, setLang] = useState<LangKey>('jp');
-  const [vw, setVw] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
+  const [vw, setVw] = useState(1200);
   const [layoutPref] = useState<'auto' | 'mobile' | 'desktop'>('auto');
   const [density] = useState(1);
   const [showDecor] = useState(true);
@@ -52,6 +59,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   const seasonKey: SeasonKey = seasonOverride === 'auto' ? seasonForMonth(month) : seasonOverride;
   const theme = THEMES[seasonKey];
   const L = LANG[lang];
+  const T = TT[lang];
   const isDesktop = layoutPref === 'desktop' || (layoutPref === 'auto' && vw >= 920);
   const narrow = !isDesktop && vw < 380;
 
@@ -62,7 +70,13 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
       void localStorage.getItem('gg-season');
       const sm = localStorage.getItem('gg-mode');
       if (sm === 'shift' || sm === 'gomi') setMode(sm);
+      if (localStorage.getItem('gg-page') === 'year') setPage('year');
     } catch {}
+  }, []);
+
+  const changePin = useCallback(async () => {
+    const res = await fetch('/api/pin', { method: 'DELETE' }).catch(() => null);
+    if (res?.ok) window.location.reload();
   }, []);
 
   const persist = useCallback((key: string, val: string) => {
@@ -71,6 +85,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
 
   useEffect(() => {
     const onResize = () => setVw(window.innerWidth);
+    onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -233,7 +248,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchend', onEnd, { passive: true });
     return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchend', onEnd); };
-  }, [nextMonth, prevMonth]);
+  }, [nextMonth, prevMonth, page]);
 
   const scheduleMap = useMemo(() => {
     const map: Record<number, ScheduleDTO> = {};
@@ -315,19 +330,38 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
     { id: 'paid_leave', label: L.shift.paid_leave[1], time: L.legendOff },
   ];
 
+  const pageTog = (
+    <Tog left={T.month} right={T.year} isRight={page === 'year'} w={isDesktop ? 130 : 104} onL={() => { setPage('month'); persist('gg-page', 'month'); }} onR={() => { setPage('year'); persist('gg-page', 'year'); }} acc="var(--gg-acc)" small={!isDesktop} />
+  );
+  const langTog = (
+    <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : narrow ? 48 : 54} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
+  );
+  const pinButton = (
+    <button onClick={changePin} style={{ display: 'block', margin: '8px auto 0', padding: '6px 10px', border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '.74rem', fontWeight: 700, color: 'var(--gg-tsoft)', textDecoration: 'underline', textUnderlineOffset: '3px', cursor: 'pointer' }}>
+      {role === 'admin' ? T.asAdmin : T.asViewer}
+    </button>
+  );
+
   return (
     <div style={rootVars}>
       <div style={{ position: 'fixed', inset: 0, zIndex: 0, background: 'linear-gradient(180deg, var(--gg-bg1) 0%, var(--gg-bg2) 100%)', transition: '--gg-bg1 1.1s ease, --gg-bg2 1.1s ease' }} />
       <ParticleCanvas season={seasonKey} density={density} />
-      {showDecor && <SeasonDecorations season={seasonKey} lang={lang} />}
+      {/* The draggable props sit over the bottom of the screen, where the year grid needs taps. */}
+      {showDecor && page === 'month' && <SeasonDecorations season={seasonKey} lang={lang} />}
 
+      {page === 'year' ? (
+        <YearTracker lang={lang} role={role} isDesktop={isDesktop} pageTog={pageTog} langTog={langTog} pinButton={pinButton} />
+      ) : (
       <div style={{ position: 'relative', zIndex: 3, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start', gap: '20px', maxWidth: '948px', margin: '0 auto', padding: 'calc(env(safe-area-inset-top,0px) + 16px) 14px calc(env(safe-area-inset-bottom,0px) + 84px)' }}>
         <div style={{ flex: '1 1 340px', maxWidth: '552px', minWidth: 0 }}>
-          <header style={{ marginBottom: '12px' }}>
-            <h1 style={{ margin: 0, fontSize: 'clamp(1.12rem,4.4vw,1.36rem)', fontWeight: 900, letterSpacing: '.02em', color: 'var(--gg-text)', lineHeight: 1.3, transition: 'color .6s ease' }}>{L.title}</h1>
-            <p ref={labelRef} style={{ margin: '3px 0 0', fontSize: '.86rem', fontWeight: 600, color: 'var(--gg-tsoft)', transition: 'color .6s ease' }}>
-              {L.fmtMonth(year, month)} · <span style={{ color: 'var(--gg-acc)', transition: 'color .6s ease' }}>{L.seasonTag[seasonKey]}</span>
-            </p>
+          <header style={{ marginBottom: '12px', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <h1 style={{ margin: 0, fontSize: 'clamp(1.12rem,4.4vw,1.36rem)', fontWeight: 900, letterSpacing: '.02em', color: 'var(--gg-text)', lineHeight: 1.3, transition: 'color .6s ease' }}>{L.title}</h1>
+              <p ref={labelRef} style={{ margin: '3px 0 0', fontSize: '.86rem', fontWeight: 600, color: 'var(--gg-tsoft)', transition: 'color .6s ease' }}>
+                {L.fmtMonth(year, month)} · <span style={{ color: 'var(--gg-acc)', transition: 'color .6s ease' }}>{L.seasonTag[seasonKey]}</span>
+              </p>
+            </div>
+            {pageTog}
           </header>
 
           {/* Single row on phones. The chip carries the full "30°・51%", so the
@@ -341,7 +375,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
               {chipText}
             </button>
             <div style={{ flex: '1 1 0', minWidth: 0 }} />
-            <Tog left="JP" right="ID" isRight={lang === 'id'} w={isDesktop ? 84 : narrow ? 48 : 54} onL={() => { setLang('jp'); persist('gg-lang', 'jp'); }} onR={() => { setLang('id'); persist('gg-lang', 'id'); }} acc="var(--gg-acc2)" small={!isDesktop} />
+            {langTog}
             <Tog left={L.modeShift} right={L.modeGomi} isRight={mode === 'gomi'} w={isDesktop ? 150 : narrow ? 84 : 92} onL={() => { setMode('shift'); persist('gg-mode', 'shift'); }} onR={() => { setMode('gomi'); persist('gg-mode', 'gomi'); }} acc="var(--gg-acc)" small={!isDesktop} />
           </nav>
 
@@ -385,12 +419,12 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
               </div>
             </div>
           </div>
-          <footer style={{ textAlign: 'center', marginTop: '18px', fontSize: '.74rem', color: 'var(--gg-tsoft)', opacity: 0.9, transition: 'color .6s' }}>{L.footer}</footer>
+          <footer style={{ textAlign: 'center', marginTop: '18px', fontSize: '.74rem', color: 'var(--gg-tsoft)', opacity: 0.9, transition: 'color .6s' }}>{L.footer}{pinButton}</footer>
         </div>
 
         {isDesktop && (
           <aside style={{ flex: '0 0 288px', marginTop: '74px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <DCard theme={theme} seasonKey={seasonKey} L={L} month={month} day={detailDay} schedule={detailSchedule} sc={detailSc} shiftLabel={detailShiftLabel} timeStr={detailTimeStr} gomi={detailGomi} gc={detailGomiColors} wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} charRef={charRef} badgeRef={badgeRef} />
+            <DCard theme={theme} seasonKey={seasonKey} L={L} year={year} month={month} day={detailDay} schedule={detailSchedule} sc={detailSc} shiftLabel={detailShiftLabel} timeStr={detailTimeStr} gomi={detailGomi} gc={detailGomiColors} wxText={wxText} wxDotColor={wxDotColor} wxTemp={wxTemp} wxPop={wxPop} charRef={charRef} badgeRef={badgeRef} />
             <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px)', WebkitBackdropFilter: 'blur(9px)', borderRadius: '20px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', padding: '16px 18px', transition: 'border-color .6s, box-shadow .6s, background .6s' }}>
               <div style={{ fontSize: '.78rem', fontWeight: 800, color: 'var(--gg-tsoft)', marginBottom: '10px', letterSpacing: '.06em' }}>{L.legendTitle}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -409,6 +443,7 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
           </aside>
         )}
       </div>
+      )}
 
       {selectedDay !== null && !isDesktop && (
         <div data-screen-label="Day Detail Sheet" onClick={e => { if (e.target === e.currentTarget) setSelectedDay(null); }}
@@ -464,33 +499,13 @@ export default function ScheduleCalendar({ initialYear, initialMonth, initialSch
   );
 }
 
-function NBtn({ onClick, label, wide, small, narrow }: { onClick: () => void; label: string; wide?: boolean; small?: boolean; narrow?: boolean }) {
-  const h = small ? '30px' : '38px';
-  const mw = wide ? (small ? (narrow ? '38px' : '44px') : '66px') : (small ? (narrow ? '25px' : '28px') : '44px');
-  const fs = wide ? (small ? (narrow ? '.66rem' : '.7rem') : '.85rem') : (small ? '1rem' : '1.25rem');
-  const br = small ? '10px' : '13px';
-  return <button onClick={onClick} style={{ minWidth: mw, height: h, border: '1px solid var(--gg-bord)', background: 'rgba(255,255,255,.9)', color: 'var(--gg-text)', fontSize: fs, fontWeight: wide ? 700 : 600, borderRadius: br, boxShadow: 'var(--gg-sh)', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'border-color .6s, box-shadow .6s', padding: 0, flex: '0 0 auto' }}>{label}</button>;
-}
-
-function Tog({ left, right, isRight, w, onL, onR, acc, small }: { left: string; right: string; isRight: boolean; w: number; onL: () => void; onR: () => void; acc: string; small?: boolean }) {
-  const h = small ? '30px' : '36px';
-  const fs = small ? '.68rem' : '.8rem';
-  return (
-    <div style={{ position: 'relative', display: 'flex', width: `${w}px`, height: h, background: 'rgba(255,255,255,.55)', border: '1px solid var(--gg-bord)', borderRadius: '999px', transition: 'border-color .6s', flex: '0 0 auto' }}>
-      <div style={{ position: 'absolute', top: '3px', bottom: '3px', left: '3px', width: 'calc(50% - 3px)', borderRadius: '999px', background: acc, transition: 'transform .32s cubic-bezier(.3,1.1,.4,1), background .6s', transform: isRight ? 'translateX(100%)' : 'none', boxShadow: '0 2px 8px rgba(0,0,0,.08)' }} />
-      <button onClick={onL} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: fs, fontWeight: 700, cursor: 'pointer', color: !isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{left}</button>
-      <button onClick={onR} style={{ flex: 1, position: 'relative', zIndex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: fs, fontWeight: 700, cursor: 'pointer', color: isRight ? '#fff' : 'var(--gg-tsoft)', transition: 'color .3s', padding: 0 }}>{right}</button>
-    </div>
-  );
-}
-
-function DCard({ theme, seasonKey, L, month, day, schedule, sc, shiftLabel, timeStr, gomi, gc, wxText, wxDotColor, wxTemp, wxPop, charRef, badgeRef }: {
-  theme: typeof THEMES[SeasonKey]; seasonKey: SeasonKey; L: typeof LANG[LangKey]; month: number; day: number; schedule: ScheduleDTO | undefined;
+function DCard({ theme, seasonKey, L, year, month, day, schedule, sc, shiftLabel, timeStr, gomi, gc, wxText, wxDotColor, wxTemp, wxPop, charRef, badgeRef }: {
+  theme: typeof THEMES[SeasonKey]; seasonKey: SeasonKey; L: typeof LANG[LangKey]; year: number; month: number; day: number; schedule: ScheduleDTO | undefined;
   sc: [string, string, string] | null; shiftLabel: string; timeStr: string; gomi: { kind: GomiKind } | null; gc: [string, string, string] | null;
   wxText: string; wxDotColor: string | null; wxTemp: string; wxPop: string;
   charRef: React.Ref<HTMLImageElement>; badgeRef: React.Ref<HTMLDivElement>;
 }) {
-  const date = new Date(2026, month, day);
+  const date = new Date(year, month, day);
   return (
     <div style={{ background: 'var(--gg-card)', backdropFilter: 'blur(9px) saturate(1.06)', WebkitBackdropFilter: 'blur(9px) saturate(1.06)', borderRadius: '20px', border: '1px solid var(--gg-bord)', boxShadow: 'var(--gg-sh)', padding: '52px 20px 20px', position: 'relative', marginTop: '38px', transition: 'border-color .6s, box-shadow .6s, background .6s' }}>
       <img ref={charRef} src={theme.char} alt="" style={{ width: '82px', height: '82px', position: 'absolute', top: '-42px', left: '50%', marginLeft: '-41px', filter: 'drop-shadow(0 8px 16px rgba(60,40,70,.18))' }} />

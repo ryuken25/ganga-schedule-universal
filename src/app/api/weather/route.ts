@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSql } from '@/db';
+import { deny } from '@/lib/pin-auth';
 
 const LAT = 34.8215;
 const LON = 135.4290;
@@ -11,7 +12,8 @@ const CURRENT_URL = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&long
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const CACHE_HEADER = 'public, s-maxage=60, stale-while-revalidate=300';
+// Private: a shared CDN copy would be served to visitors without a PIN.
+const CACHE_HEADER = 'private, max-age=60';
 
 type CacheRow = { payload: unknown; fetched_at: string };
 
@@ -45,6 +47,8 @@ async function writeCache(cacheKind: string, payload: unknown) {
 }
 
 export async function GET(req: NextRequest) {
+  const denied = deny(req, 'viewer');
+  if (denied) return denied;
   const kind = req.nextUrl.searchParams.get('kind') || 'daily';
 
   if (kind !== 'daily' && kind !== 'current') {
