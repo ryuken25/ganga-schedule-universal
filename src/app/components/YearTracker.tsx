@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LANG, type LangKey } from '@/lib/i18n';
 import type { Role } from '@/lib/pin-auth';
 import { TT } from '@/lib/tracker-text';
-import { optionLabel, trackerTitle, type Marks, type Tracker, type TrackerOption } from '@/lib/trackers';
-import { NBtn } from './controls';
+import { optionLabel, trackerTitle, type Tracker, type TrackerOption } from '@/lib/trackers';
+import { NBtn, Tick, inkOn } from './controls';
 import TrackerEditor from './TrackerEditor';
 import TrackerIcon from './TrackerIcon';
+import { useTrackers } from './useTrackers';
 
 type Props = {
   lang: LangKey;
@@ -27,24 +28,6 @@ const key = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(
 const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
 const parts = (k: string) => k.split('-').map(Number) as [number, number, number];
 
-/** A PIN that stopped working (changed or expired) sends the visitor back to the PIN page. */
-export function checkPin(res: Response) {
-  if (res.status === 401 || res.status === 403) window.location.reload();
-  return res;
-}
-
-/** Dark or white, whichever reads better on the square's colour. */
-const inkOn = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#2E3A48' : '#fff';
-};
-
-function Tick({ size, color }: { size: number; color: string }) {
-  return (
-    <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', margin: 'auto' }}><path d="M4 10.5l4.200 4.500L16 5.500" /></svg>
-  );
-}
-
 export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, pinButton }: Props) {
   const L = LANG[lang];
   const T = TT[lang];
@@ -55,35 +38,13 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
 
   const [year, setYear] = useState(now.getFullYear());
   const [sel, setSel] = useState(today);
-  const [trackers, setTrackers] = useState<Tracker[] | null>(null);
-  const [marks, setMarks] = useState<Marks>({});
+  const { trackers, setTrackers, marks, status, saveErr, setSaveErr, mark, reload } = useTrackers(year);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ok' | 'err'>('loading');
-  const [saveErr, setSaveErr] = useState(false);
   const [editing, setEditing] = useState<'new' | Tracker | null>(null);
-  const [reload, setReload] = useState(0);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     try { setActiveId(localStorage.getItem('gg-tracker')); } catch {}
   }, []);
-
-  useEffect(() => {
-    let stale = false;
-    setStatus('loading');
-    setMarks({});
-    fetch(`/api/trackers?year=${year}`, { cache: 'no-store' })
-      .then((r) => checkPin(r).json())
-      .then((d) => {
-        if (stale) return;
-        if (!d.ok) throw new Error(d.error);
-        setTrackers(d.trackers);
-        setMarks(d.marks);
-        setStatus('ok');
-      })
-      .catch(() => { if (!stale) setStatus('err'); });
-    return () => { stale = true; };
-  }, [year, reload]);
 
   const tracker = trackers?.find((t) => t.id === activeId) ?? trackers?.[0] ?? null;
   const check = tracker?.kind === 'check';
@@ -140,30 +101,6 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
     setSel(key(y, m, d));
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-d="${key(y, m, d)}"]`)?.focus();
   };
-
-  const mark = useCallback((trackerId: string, date: string, optionId: string | null, before: string | undefined) => {
-    const put = (v: string | null | undefined) => setMarks((all) => {
-      const sheet = { ...all[trackerId] };
-      if (v) sheet[date] = v; else delete sheet[date];
-      return { ...all, [trackerId]: sheet };
-    });
-    put(optionId);
-    setSaveErr(false);
-    // One request at a time, so quick changes to a day are stored in the order they were tapped.
-    queue.current = queue.current.then(async () => {
-      try {
-        const res = checkPin(await fetch('/api/trackers/marks', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackerId, date, optionId }),
-        }));
-        if (!res.ok) throw new Error(String(res.status));
-      } catch {
-        put(before);
-        setSaveErr(true);
-      }
-    });
-  }, []);
 
   const onSaved = (t: Tracker) => {
     setTrackers((list) => (list?.some((x) => x.id === t.id) ? list.map((x) => (x.id === t.id ? t : x)) : [...(list ?? []), t]));
@@ -239,7 +176,7 @@ export default function YearTracker({ lang, role, isDesktop, pageTog, langTog, p
 
       {status === 'err' && (
         <p role="alert" style={{ margin: '0 0 12px', fontSize: '.86rem', fontWeight: 700, color: 'var(--gg-text)' }}>
-          {T.loadErr} <button type="button" className="gg-link" onClick={() => setReload((n) => n + 1)}>{T.retry}</button>
+          {T.loadErr} <button type="button" className="gg-link" onClick={reload}>{T.retry}</button>
         </p>
       )}
       {!trackers && status === 'loading' && <p style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--gg-tsoft)' }}>{T.loading}</p>}

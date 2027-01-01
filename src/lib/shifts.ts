@@ -42,3 +42,14 @@ export function formatTimeRange(start?: string | null, end?: string | null) {
   const e = end.slice(0, 5);
   return `${s} – ${e}`;
 }
+
+export const SHIFT_IDS = Object.keys(SHIFT_META) as ShiftId[];
+
+/** What a day gets when its shift is picked on the site. Same wording as the imported rows. */
+export const SHIFT_ROW: Record<ShiftId, { timeStart: string | null; timeEnd: string | null; note: string }> = {
+  day: { timeStart: '09:00', timeEnd: '17:30', note: 'Shift Siang' },
+  night_in: { timeStart: '16:30', timeEnd: '00:00', note: 'Masuk Shift Malam' },
+  night_out: { timeStart: '00:00', timeEnd: '09:30', note: 'Selesai Shift Malam' },
+  off: { timeStart: null, timeEnd: null, note: 'Libur' },
+  paid_leave: { timeStart: null, timeEnd: null, note: 'Cuti Berbayar' },
+};

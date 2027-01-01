@@ -19,3 +19,15 @@ export function Tog({ left, right, isRight, w, onL, onR, acc, small }: { left: s
     </div>
   );
 }
+
+/** Dark or white, whichever reads better on the square's colour. */
+export const inkOn = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#2E3A48' : '#fff';
+};
+
+export function Tick({ size, color }: { size: number; color: string }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', margin: 'auto' }}><path d="M4 10.5l4.200 4.500L16 5.500" /></svg>
+  );
+}

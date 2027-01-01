@@ -16,7 +16,7 @@ Premium monthly work schedule calendar — **Neon Postgres**, **no Google Sheets
 - Auto monthly themes + manual override (localStorage)
 - Particle toggle
 - Year page: one square per day, 12 months x 31 days. Sheets (name, icon, options, colours) are edited on the site
-- PIN page in front of everything: `VIEWER_PIN` can look, `ADMIN_PIN` can change things. The cookie lasts 1 year and stops working when that PIN changes
+- PIN page in front of everything: `VIEWER_PIN` can look, `ADMIN_PIN` can change things (shifts too, from the day card). The cookie lasts 1 year and stops working when that PIN changes
 - API: `GET /api/schedules?year=2026&month=7` (PIN cookie, or header `x-admin-password`)
 - Admin upsert: `POST /api/admin/schedules` + header `x-admin-password`
 

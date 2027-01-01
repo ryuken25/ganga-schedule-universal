@@ -5,7 +5,7 @@ import type { LangKey } from '@/lib/i18n';
 import { TT } from '@/lib/tracker-text';
 import { MAX_LABEL, MAX_OPTIONS, MAX_TITLE, TRACKER_ICONS, optionLabel, trackerTitle, type Tracker, type TrackerKind, type TrackerIcon as IconName } from '@/lib/trackers';
 import TrackerIcon from './TrackerIcon';
-import { checkPin } from './YearTracker';
+import { checkPin } from './useTrackers';
 
 const PALETTE = [
   '#F2785C', '#F4AFA9', '#F7CF4A', '#DDB05E', '#C8693A', '#70442A',
